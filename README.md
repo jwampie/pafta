@@ -6,7 +6,10 @@ harita üzerinde tıklayarak öğrenmeyi sağlayan tek sayfalık bir web aracı.
 Bir paftaya tıkladığınızda o pafta alt paftalarına bölünür ve her adımda pafta adının
 nasıl oluştuğu görülür: `F21` → `F21-d` → `F21-d-24` → `F21-d-24-a` → `F21-d-24-a-1` → `F21-d-24-a-1-c`
 
-**Canlı demo:** GitHub Pages açıldıktan sonra `https://jwampie.github.io/pafta/`
+| Araç | Bağlantı |
+|---|---|
+| **MaviGIS Pafta**: pafta bölümleme | https://jwampie.github.io/pafta/ |
+| **MaviGIS Profil**: arazi kesiti (yükseklik / eğim) | https://jwampie.github.io/pafta/profil/ |
 
 ---
 
@@ -72,17 +75,39 @@ nasıl oluştuğu görülür: `F21` → `F21-d` → `F21-d-24` → `F21-d-24-a` 
 - Nokta popup'ındaki ED50 değeri yaklaşık bir 7 parametreli dönüşüm (EPSG:1784) ile hesaplanır.
   **Ölçme/aplikasyon işleri için değil, eğitim amaçlı kullanın.**
 
+## MaviGIS Profil: arazi kesiti
+
+Bir güzergâh boyunca **boyuna kesit** (yükseklik profili) ve **eğim** grafiği çıkarır.
+
+1. **Çiz** ile haritaya tıklayarak güzergâh noktalarını girin (Enter: bitir, Ctrl+Z: geri al)
+   ya da **GPX, KML, KMZ, GeoJSON** dosyasını sayfaya sürükleyip bırakın.
+2. **Profil çıkar**'a basın. Güzergâh en fazla 200 noktada, yaklaşık 30 m aralıkla örneklenir.
+3. Grafiğin üzerinde gezinince haritada o noktanın yeri gösterilir.
+4. Sonucu **CSV** (Excel'de doğrudan açılır, `;` ayraçlı, virgüllü ondalık) veya **PNG** olarak indirin.
+
+Nasıl hesaplanır?
+
+- Yükseklikler [Open-Meteo Elevation API](https://open-meteo.com/en/docs/elevation-api)'den,
+  **Copernicus DEM GLO-90** (90 m çözünürlük) modelinden alınır.
+- Eğim, her noktanın iki yanında toplam en az 90 m'lik aralıkta `Δh / Δs × 100` ile hesaplanır.
+  Daha kısa aralık DEM çözünürlüğünün altında kalır ve sahte yüksek eğimler üretir.
+- 90 m DEM ön inceleme içindir. Proje düzeyinde boykesit için arazi ölçüsü veya
+  yüksek çözünürlüklü DEM kullanılmalıdır.
+
 ## Proje yapısı
 
 ```
 pafta/
-├── index.html                      # Uygulamanın tamamı (HTML + CSS + JS)
-└── vendor/
-    └── coordinate-engine.min.js    # Proj4js 2.20.9 (MIT): koordinat dönüşümleri
+├── index.html                      # MaviGIS Pafta (HTML + CSS + JS)
+├── vendor/
+│   └── coordinate-engine.min.js    # Proj4js 2.20.9 (MIT): koordinat dönüşümleri
+└── profil/
+    └── index.html                  # MaviGIS Profil
 ```
 
-Kullanılan kütüphaneler: [Leaflet 1.9.4](https://leafletjs.com) (CDN), [Proj4js 2.20.9](https://github.com/proj4js/proj4js) (yerel kopya),
-altlık harita © [OpenStreetMap](https://www.openstreetmap.org/copyright) katkıda bulunanlar.
+Kullanılan kütüphaneler: [Leaflet 1.9.4](https://leafletjs.com), [Proj4js 2.20.9](https://github.com/proj4js/proj4js) (yerel kopya),
+[Chart.js 4](https://www.chartjs.org), [JSZip](https://stuk.github.io/jszip/), [@tmcw/togeojson](https://github.com/placemark/togeojson).
+Altlık haritalar © [OpenStreetMap](https://www.openstreetmap.org/copyright) katkıda bulunanlar, © OpenTopoMap, © Esri.
 
 ## Kendi bilgisayarında çalıştırma
 
