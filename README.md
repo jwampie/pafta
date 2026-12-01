@@ -9,7 +9,7 @@ nasıl oluştuğu görülür: `F21` → `F21-d` → `F21-d-24` → `F21-d-24-a` 
 | Araç | Bağlantı |
 |---|---|
 | **MaviGIS Pafta**: pafta bölümleme | https://jwampie.github.io/pafta/ |
-| **MaviGIS Profil**: arazi kesiti (yükseklik / eğim) | https://jwampie.github.io/pafta/profil/ |
+| **MaviGIS Profil**: arazi kesiti, kuş uçuşu ↔ karayolu karşılaştırma | https://jwampie.github.io/pafta/profil/ |
 
 ---
 
@@ -75,22 +75,43 @@ nasıl oluştuğu görülür: `F21` → `F21-d` → `F21-d-24` → `F21-d-24-a` 
 - Nokta popup'ındaki ED50 değeri yaklaşık bir 7 parametreli dönüşüm (EPSG:1784) ile hesaplanır.
   **Ölçme/aplikasyon işleri için değil, eğitim amaçlı kullanın.**
 
-## MaviGIS Profil: arazi kesiti
+## MaviGIS Profil: arazi kesiti ve güzergâh karşılaştırma
 
-Bir güzergâh boyunca **boyuna kesit** (yükseklik profili) ve **eğim** grafiği çıkarır.
+İki nokta arasında **kuş uçuşu** ile **karayolu** güzergâhlarının boyuna kesitlerini
+(yükseklik ve eğim) birlikte çıkarır ve yan yana karşılaştırır.
 
-1. **Çiz** ile haritaya tıklayarak güzergâh noktalarını girin (Enter: bitir, Ctrl+Z: geri al)
-   ya da **GPX, KML, KMZ, GeoJSON** dosyasını sayfaya sürükleyip bırakın.
-2. **Profil çıkar**'a basın. Güzergâh en fazla 200 noktada, yaklaşık 30 m aralıkla örneklenir.
-3. Grafiğin üzerinde gezinince haritada o noktanın yeri gösterilir.
-4. Sonucu **CSV** (Excel'de doğrudan açılır, `;` ayraçlı, virgüllü ondalık) veya **PNG** olarak indirin.
+### A–B karşılaştırması
 
-Nasıl hesaplanır?
+1. **A–B seç**'e basın, haritada önce A, sonra B noktasına tıklayın.
+2. Araç aynı anda iki güzergâh hesaplar:
+   - **Kuş uçuşu:** A ile B arasındaki düz çizgi (kesikli kırmızı)
+   - **Karayolu:** [OSRM](https://project-osrm.org) ile bulunan araç güzergâhı (mavi), yaklaşık sürüş süresiyle birlikte
+3. Profil kartındaki sekmelerden birini seçin:
+   - **Kuş uçuşu / Karayolu:** o güzergâhın istatistikleri, yükseklik ve eğim grafiği
+   - **Karşılaştırma:** iki profil tek grafikte, yanında fark tablosu (mesafe, süre, min/maks yükseklik,
+     tırmanış/iniş, eğim) ve **dolambaç oranı** (karayolu ÷ kuş uçuşu)
+4. A veya B noktasını sürükleyip bırakınca hesap yenilenir.
+
+OSRM, noktayı en yakın yola bağlar. Bu bağlantı haritada gri kesikli çizgiyle gösterilir.
+Nokta yola 1 km'den uzaksa araç uyarı verir.
+
+### Tek güzergâh
+
+- **Çiz** ile noktaları tıklayın (Enter: bitir, Ctrl+Z: geri al) veya
+  **GPX, KML, KMZ, GeoJSON** dosyasını sayfaya sürükleyip bırakın. Profil kendiliğinden çıkar.
+- Grafiğin üzerinde gezinince haritada o noktanın yeri gösterilir.
+- **CSV** (Excel'de doğrudan açılır, `;` ayraçlı, virgüllü ondalık) veya **PNG** olarak indirin.
+
+### Nasıl hesaplanır?
 
 - Yükseklikler [Open-Meteo Elevation API](https://open-meteo.com/en/docs/elevation-api)'den,
-  **Copernicus DEM GLO-90** (90 m çözünürlük) modelinden alınır.
+  **Copernicus DEM GLO-90** (90 m çözünürlük) modelinden alınır. Her güzergâh en fazla 120 noktada,
+  en sık 30 m aralıkla örneklenir.
 - Eğim, her noktanın iki yanında toplam en az 90 m'lik aralıkta `Δh / Δs × 100` ile hesaplanır.
   Daha kısa aralık DEM çözünürlüğünün altında kalır ve sahte yüksek eğimler üretir.
+- Kuş uçuşu çizgisinin eğimi araziyi doğrudan kestiği için karayolundan belirgin şekilde yüksek çıkar.
+  Karayolu eğimi ise DEM'den okunur, yolun gerçek (yarma/dolgu sonrası) boykesiti değildir.
+- Ücretsiz servislerin kotası sınırlıdır. Kısa sürede çok hesap yapılırsa araç bekleyip yeniden dener.
 - 90 m DEM ön inceleme içindir. Proje düzeyinde boykesit için arazi ölçüsü veya
   yüksek çözünürlüklü DEM kullanılmalıdır.
 
@@ -106,7 +127,7 @@ pafta/
 ```
 
 Kullanılan kütüphaneler: [Leaflet 1.9.4](https://leafletjs.com), [Proj4js 2.20.9](https://github.com/proj4js/proj4js) (yerel kopya),
-[Chart.js 4](https://www.chartjs.org), [JSZip](https://stuk.github.io/jszip/), [@tmcw/togeojson](https://github.com/placemark/togeojson).
+[Chart.js 4](https://www.chartjs.org), [OSRM](https://project-osrm.org) (yol), [JSZip](https://stuk.github.io/jszip/), [@tmcw/togeojson](https://github.com/placemark/togeojson).
 Altlık haritalar © [OpenStreetMap](https://www.openstreetmap.org/copyright) katkıda bulunanlar, © OpenTopoMap, © Esri.
 
 ## Kendi bilgisayarında çalıştırma

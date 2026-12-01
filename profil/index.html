@@ -1,9 +1,10 @@
 <!DOCTYPE html>
 <!--
-    MaviGIS Profil (v2)
-    Haritada çizilen veya dosyadan yüklenen bir güzergâh boyunca yükseklik
-    ve eğim kesiti çıkarır. Yükseklikler Open-Meteo Elevation API'den
-    (Copernicus DEM GLO-90) alınır.
+    MaviGIS Profil (v3)
+    A–B arasında kuş uçuşu ve karayolu (OSRM) güzergâhlarının yükseklik ve eğim
+    kesitlerini birlikte çıkarır ve karşılaştırır. Serbest çizim ve GPX/KML/GeoJSON
+    dosyası ile tek güzergâh profili de çıkarılabilir.
+    Yükseklik: Open-Meteo Elevation API (Copernicus DEM GLO-90) · Yol: OSRM
 -->
 <html lang="tr">
 <head>
@@ -18,20 +19,17 @@
         :root {
             color-scheme: light;
             font-family: "Inter", system-ui, sans-serif;
-            --profile-h: 270px;
+            --profile-h: 300px;
             --ink: #263238;
             --muted: #6b7b81;
             --line: #dfe6e9;
             --blue: #167aa5;
-            --route: #c83e32;
-            --elev: #2186b5;
-            --slope: #d96f18;
         }
 
         * { box-sizing: border-box; }
         html, body, #map { width: 100%; height: 100%; margin: 0; }
         body { overflow: hidden; background: #dce5e8; color: var(--ink); }
-        body.collapsed { --profile-h: 48px; }
+        body.collapsed { --profile-h: 46px; }
 
         .card {
             position: absolute;
@@ -44,21 +42,10 @@
         }
 
         /* Sol üst: araç paneli */
-        #panel {
-            top: 15px;
-            left: 15px;
-            width: min(560px, calc(100vw - 30px));
-            padding: 11px 14px 10px;
-        }
+        #panel { top: 15px; left: 15px; width: min(560px, calc(100vw - 30px)); padding: 11px 14px 10px; }
         .title-row { display: flex; align-items: baseline; gap: 10px; margin-bottom: 9px; }
         .title-row h1 { margin: 0; font-size: 15px; font-weight: 900; }
-        .title-row a {
-            margin-left: auto;
-            color: #1671a5;
-            font-size: 12px;
-            font-weight: 700;
-            text-decoration: none;
-        }
+        .title-row a { margin-left: auto; color: #1671a5; font-size: 12px; font-weight: 700; text-decoration: none; }
         .title-row a:hover { color: #008d85; }
 
         .buttons { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -75,7 +62,7 @@
         button:hover:not(:disabled) { border-color: var(--blue); color: var(--blue); }
         button.primary { border-color: var(--blue); background: var(--blue); color: #fff; }
         button.primary:hover:not(:disabled) { background: #11688e; color: #fff; }
-        button.active { border-color: var(--route); background: #fbeceb; color: var(--route); }
+        button.active { border-color: #c83e32; background: #fbeceb; color: #c83e32; }
         button:disabled { opacity: .4; cursor: default; }
         .sep { width: 1px; margin: 0 2px; background: var(--line); }
 
@@ -106,11 +93,22 @@
         #basemaps button { height: 28px; padding: 0 10px; border: 0; background: transparent; font-size: 11px; }
         #basemaps button.on { background: #e3f0f6; color: var(--blue); }
 
+        /* A / B işaretleri */
+        .pin {
+            width: 24px; height: 24px;
+            display: grid; place-items: center;
+            border: 2px solid #fff;
+            border-radius: 50%;
+            background: #263238;
+            box-shadow: 0 2px 8px rgba(0,0,0,.35);
+            color: #fff;
+            font: 900 12px/1 "Inter", sans-serif;
+            cursor: grab;
+        }
+
         /* Alt: profil kartı */
         #profile {
-            left: 15px;
-            right: 15px;
-            bottom: 15px;
+            left: 15px; right: 15px; bottom: 15px;
             height: var(--profile-h);
             display: flex;
             flex-direction: column;
@@ -118,34 +116,43 @@
             transition: height .22s ease;
         }
         .profile-head {
-            height: 46px;
+            height: 44px;
             flex: 0 0 auto;
             display: flex;
             align-items: center;
             gap: 4px;
-            padding: 0 8px 0 14px;
+            padding: 0 6px 0 8px;
             border-bottom: 1px solid var(--line);
         }
         .collapsed .profile-head { border-bottom: 0; }
-        .stats { flex: 1; min-width: 0; display: flex; gap: 20px; overflow-x: auto; scrollbar-width: none; }
+        .tabs { flex: 1; min-width: 0; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+        .tabs .label { padding: 0 6px; color: var(--muted); font-size: 12px; font-weight: 800; line-height: 30px; }
+        .tab { height: 30px; flex: 0 0 auto; border: 0; background: transparent; color: var(--muted); }
+        .tab.on { background: #e3f0f6; color: var(--blue); }
+        .swatch { display: inline-block; width: 14px; height: 3px; margin-right: 6px; border-radius: 2px; vertical-align: middle; }
+        .swatch.dash { background-image: linear-gradient(90deg, currentColor 60%, transparent 0) !important; background-size: 6px 3px; }
+        #collapse { width: 32px; padding: 0; border: 0; background: transparent; font-size: 14px; }
+
+        .profile-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+        .collapsed .profile-body { display: none; }
+        .empty { flex: 1; display: grid; place-items: center; color: #98a6ab; font-size: 12px; font-weight: 700; }
+        .stats { flex: 0 0 auto; display: flex; gap: 20px; padding: 8px 14px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--line); }
         .stat { flex: 0 0 auto; }
         .stat small { display: block; color: var(--muted); font-size: 10px; font-weight: 700; }
         .stat b { font-size: 14px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
         .up { color: #16734a; }
         .down { color: #b42318; }
-        #collapse { width: 32px; padding: 0; border: 0; background: transparent; font-size: 14px; }
-        .chart-box { position: relative; flex: 1; min-height: 0; padding: 8px 12px 6px; }
-        .collapsed .chart-box { display: none; }
-        #empty {
-            position: absolute;
-            inset: 0;
-            display: grid;
-            place-items: center;
-            color: #98a6ab;
-            font-size: 12px;
-            font-weight: 700;
-            pointer-events: none;
-        }
+        .chart-box { position: relative; flex: 1; min-height: 0; min-width: 0; padding: 8px 12px 6px; }
+
+        .cmp { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(330px, 400px) minmax(0, 1fr); }
+        .cmp-table { overflow: auto; padding: 4px 4px 4px 14px; border-right: 1px solid var(--line); }
+        table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+        th, td { padding: 3px 7px; border-bottom: 1px solid #edf1f3; text-align: right; white-space: nowrap; }
+        thead th { color: var(--muted); font-size: 11px; font-weight: 800; }
+        tbody th { color: var(--muted); font-weight: 700; text-align: left; }
+        td { font-weight: 800; }
+        td.diff { color: #31434a; font-weight: 700; }
+        tr.ratio td { color: var(--blue); }
 
         #drop {
             position: absolute;
@@ -161,18 +168,18 @@
         }
         #drop.show { display: grid; }
 
-        /* Leaflet kontrolleri profil kartının üstünde kalsın */
         .leaflet-bottom { bottom: calc(var(--profile-h) + 22px); transition: bottom .22s ease; }
         .leaflet-container { font-family: "Inter", sans-serif; }
-        .leaflet-tooltip.vertex-tip { padding: 2px 5px; font: 800 11px "Inter", sans-serif; }
 
         @media (max-width: 720px) {
-            :root { --profile-h: 230px; }
+            :root { --profile-h: 290px; }
             #panel { top: 12px; left: 12px; width: calc(100vw - 24px); }
             #coords { display: none; }
             #basemaps { top: auto; bottom: calc(var(--profile-h) + 22px); right: 12px; }
             #profile { left: 8px; right: 8px; bottom: 8px; }
             .stats { gap: 14px; }
+            .cmp { grid-template-columns: 1fr; grid-template-rows: auto minmax(120px, 1fr); }
+            .cmp-table { max-height: 130px; border-right: 0; border-bottom: 1px solid var(--line); }
         }
     </style>
 </head>
@@ -185,18 +192,18 @@
             <a href="../">MaviGIS Pafta →</a>
         </div>
         <div class="buttons">
+            <button id="abBtn" class="primary" type="button">A–B seç</button>
             <button id="drawBtn" type="button">Çiz</button>
             <button id="uploadBtn" type="button">Dosya yükle</button>
             <button id="undoBtn" type="button" disabled>Geri al</button>
             <button id="clearBtn" type="button" disabled>Temizle</button>
             <span class="sep"></span>
-            <button id="analyzeBtn" class="primary" type="button" disabled>Profil çıkar</button>
             <button id="csvBtn" type="button" disabled>CSV</button>
             <button id="pngBtn" type="button" disabled>PNG</button>
         </div>
         <input id="fileInput" type="file" accept=".geojson,.json,.kml,.kmz,.gpx" hidden>
         <div id="progress"><span></span></div>
-        <div id="message" role="status">Güzergâh çizin veya GPX / KML / KMZ / GeoJSON dosyası bırakın.</div>
+        <div id="message" role="status"></div>
     </div>
 
     <div id="coords">39,00000° K · 35,00000° D</div>
@@ -208,21 +215,10 @@
 
     <section id="profile" class="card">
         <div class="profile-head">
-            <div class="stats">
-                <div class="stat"><small>Mesafe</small><b id="sDist">—</b></div>
-                <div class="stat"><small>Min</small><b id="sMin">—</b></div>
-                <div class="stat"><small>Maks</small><b id="sMax">—</b></div>
-                <div class="stat"><small>Ortalama</small><b id="sAvg">—</b></div>
-                <div class="stat"><small>Tırmanış / İniş</small><b id="sGain">—</b></div>
-                <div class="stat"><small>Maks eğim</small><b id="sMaxSlope">—</b></div>
-                <div class="stat"><small>Ort. eğim</small><b id="sAvgSlope">—</b></div>
-            </div>
+            <div id="tabs" class="tabs"></div>
             <button id="collapse" type="button" title="Paneli daralt">▾</button>
         </div>
-        <div class="chart-box">
-            <canvas id="chart"></canvas>
-            <div id="empty">Profil yok</div>
-        </div>
+        <div id="body" class="profile-body"></div>
     </section>
 
     <div id="drop">Dosyayı bırakın</div>
@@ -235,14 +231,33 @@
         "use strict";
 
         const ELEVATION_API = "https://api.open-meteo.com/v1/elevation";
+        const OSRM_API = "https://router.project-osrm.org/route/v1/driving";
         const API_BATCH = 100;          // Open-Meteo tek istekte en fazla 100 nokta kabul eder
-        const MAX_SAMPLES = 200;
+        const MAX_SAMPLES = 120;        // güzergâh başına; Open-Meteo her noktayı ayrı çağrı sayar (dakikada 600)
         const SAMPLE_SPACING = 30;      // m
         const SLOPE_WINDOW = 90;        // m, DEM çözünürlüğü; daha kısa aralıkta eğim gürültü olur
+        const SNAP_WARN = 1000;         // m, nokta yola bundan uzaksa uyar
         const MAX_VERTEX_MARKERS = 300;
+        const SLOPE_COLOR = "#7c3b91";
+        const HINT = "A–B seçin, güzergâh çizin veya GPX / KML / KMZ / GeoJSON dosyası bırakın.";
+
+        const ROUTE_STYLE = {
+            air:    { name: "Kuş uçuşu", color: "#c83e32", dash: "8 6" },
+            road:   { name: "Karayolu",  color: "#167aa5", dash: null },
+            custom: { name: "Güzergâh",  color: "#c83e32", dash: null }
+        };
 
         const $ = id => document.getElementById(id);
-        const state = { drawing: false, busy: false, route: [], samples: [], chart: null };
+        const state = {
+            mode: null,         // null | "ab" | "draw"
+            busy: false,
+            a: null, b: null,
+            drawPts: [],
+            routes: [],         // { kind, name, color, dash, points, samples, stats, duration? }
+            tab: 0,             // route index | "cmp"
+            chart: null,
+            cursors: {}
+        };
 
         // ---------- Harita ----------
         const map = L.map("map", { center: [39, 35], zoom: 6, minZoom: 3, zoomControl: false, preferCanvas: true });
@@ -263,12 +278,22 @@
         let activeBase = basemaps.osm.addTo(map);
 
         const routeLayer = L.featureGroup().addTo(map);
-        let cursorMarker = null;
+        const abLayer = L.featureGroup().addTo(map);
 
         // ---------- Yardımcılar ----------
         const fmt = (v, d = 0) => Number.isFinite(v)
             ? v.toLocaleString("tr-TR", { minimumFractionDigits: d, maximumFractionDigits: d }) : "—";
         const fmtDistance = m => m >= 1000 ? `${fmt(m / 1000, 2)} km` : `${fmt(m)} m`;
+        const fmtDuration = s => {
+            const min = Math.round(s / 60);
+            return min >= 60 ? `${Math.floor(min / 60)} sa ${min % 60} dk` : `${min} dk`;
+        };
+        const escapeHtml = v => String(v).replace(/[&<>'"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", "\"": "&quot;" })[c]);
+        const alpha = (hex, a) => {
+            const n = parseInt(hex.slice(1), 16);
+            return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
+        };
+        const swatch = r => `<i class="swatch${r.dash ? " dash" : ""}" style="background:${r.color};color:${r.color}"></i>`;
 
         function setMessage(text, kind = "") {
             $("message").textContent = text;
@@ -281,12 +306,11 @@
         }
 
         function updateButtons() {
-            const has = state.route.length > 0;
-            $("drawBtn").disabled = $("uploadBtn").disabled = state.busy;
-            $("undoBtn").disabled = state.busy || !has;
-            $("clearBtn").disabled = state.busy || !has;
-            $("analyzeBtn").disabled = state.busy || state.route.length < 2;
-            $("csvBtn").disabled = $("pngBtn").disabled = !state.samples.length;
+            const busy = state.busy;
+            $("abBtn").disabled = $("drawBtn").disabled = $("uploadBtn").disabled = busy;
+            $("undoBtn").disabled = busy || state.mode !== "draw" || !state.drawPts.length;
+            $("clearBtn").disabled = busy || (!state.routes.length && !state.a);
+            $("csvBtn").disabled = $("pngBtn").disabled = busy || !state.routes.some(r => r.stats);
         }
 
         function routeLength(points) {
@@ -295,59 +319,88 @@
             return total;
         }
 
-        function fitPadding() {
+        function makeRoute(kind, points, extra = {}) {
+            return { kind, ...ROUTE_STYLE[kind], points, samples: [], stats: null, ...extra };
+        }
+
+        function fitAll() {
+            const bounds = L.latLngBounds([]);
+            state.routes.forEach(r => r.points.forEach(p => bounds.extend(p)));
+            [state.a, state.b].forEach(p => p && bounds.extend(p));
+            if (!bounds.isValid()) return;
             const profile = $("profile").getBoundingClientRect().height;
-            return { paddingTopLeft: [40, 150], paddingBottomRight: [40, profile + 40], maxZoom: 15 };
+            map.fitBounds(bounds, { paddingTopLeft: [40, 150], paddingBottomRight: [40, profile + 40], maxZoom: 15 });
         }
 
-        // ---------- Güzergâh ----------
-        function drawRoute() {
-            routeLayer.clearLayers();
-            if (!state.route.length) return;
-            L.polyline(state.route, { color: "#c83e32", weight: 3.5, opacity: .95, interactive: false }).addTo(routeLayer);
-            if (state.route.length <= MAX_VERTEX_MARKERS) {
-                state.route.forEach(p => L.circleMarker(p, {
-                    radius: 4, color: "#c83e32", weight: 2, fillColor: "#fff", fillOpacity: 1, interactive: false
-                }).addTo(routeLayer));
-            }
-        }
-
-        function resetAnalysis() {
-            state.samples = [];
-            if (state.chart) { state.chart.destroy(); state.chart = null; }
-            if (cursorMarker) { map.removeLayer(cursorMarker); cursorMarker = null; }
-            $("empty").style.display = "grid";
-            ["sDist", "sMin", "sMax", "sAvg", "sGain", "sMaxSlope", "sAvgSlope"].forEach(id => { $(id).textContent = "—"; });
-        }
-
-        function routeChanged() {
-            resetAnalysis();
-            drawRoute();
-            updateButtons();
-            if (state.route.length) {
-                setMessage(`${state.route.length} nokta · ${fmtDistance(routeLength(state.route))}`);
-            } else {
-                setMessage("Güzergâh çizin veya GPX / KML / KMZ / GeoJSON dosyası bırakın.");
-            }
-        }
-
-        function setDrawing(on) {
+        // ---------- Mod ve harita çizimi ----------
+        function setMode(mode) {
             if (state.busy) return;
-            state.drawing = on;
-            $("drawBtn").classList.toggle("active", on);
-            $("drawBtn").textContent = on ? "Çizimi bitir" : "Çiz";
-            map.getContainer().style.cursor = on ? "crosshair" : "";
-            on ? map.doubleClickZoom.disable() : map.doubleClickZoom.enable();
-            if (on && !state.route.length) setMessage("Haritaya tıklayarak nokta ekleyin. Enter: bitir, Ctrl+Z: geri al.");
+            state.mode = mode;
+            $("abBtn").classList.toggle("active", mode === "ab");
+            $("drawBtn").classList.toggle("active", mode === "draw");
+            $("drawBtn").textContent = mode === "draw" ? "Çizimi bitir" : "Çiz";
+            map.getContainer().style.cursor = mode ? "crosshair" : "";
+            mode ? map.doubleClickZoom.disable() : map.doubleClickZoom.enable();
+            updateButtons();
+        }
+
+        function drawRoutes() {
+            routeLayer.clearLayers();
+            state.routes.forEach((r, i) => {
+                const focus = state.tab === "cmp" || state.tab === i;
+                L.polyline(r.points, {
+                    color: r.color, weight: focus ? 4 : 3, opacity: focus ? .95 : .35,
+                    dashArray: r.dash, interactive: false
+                }).addTo(routeLayer);
+                // OSRM noktaları en yakın yola bağlar: A/B ile yol arasını kesikli göster
+                if (r.kind === "road" && state.a && state.b) {
+                    [[state.a, r.points[0]], [r.points.at(-1), state.b]].forEach(seg => L.polyline(seg, {
+                        color: "#6b7b81", weight: 1.5, dashArray: "2 5", interactive: false
+                    }).addTo(routeLayer));
+                }
+                if (r.kind === "custom" && r.points.length <= MAX_VERTEX_MARKERS) {
+                    r.points.forEach(p => L.circleMarker(p, {
+                        radius: 4, color: r.color, weight: 2, fillColor: "#fff", fillOpacity: 1, interactive: false
+                    }).addTo(routeLayer));
+                }
+            });
+        }
+
+        function drawAB() {
+            abLayer.clearLayers();
+            [["a", "A"], ["b", "B"]].forEach(([key, label]) => {
+                if (!state[key]) return;
+                const marker = L.marker(state[key], {
+                    draggable: true,
+                    icon: L.divIcon({ className: "", html: `<div class="pin">${label}</div>`, iconSize: [24, 24], iconAnchor: [12, 12] })
+                }).addTo(abLayer);
+                marker.on("dragend", () => {
+                    state[key] = marker.getLatLng();
+                    if (state.a && state.b) runAB();
+                });
+            });
         }
 
         function clearAll() {
-            setDrawing(false);
-            state.route = [];
-            routeChanged();
+            setMode(null);
+            state.a = state.b = null;
+            state.drawPts = [];
+            state.routes = [];
+            state.tab = 0;
+            abLayer.clearLayers();
+            refresh();
+            setMessage(HINT);
         }
 
-        // ---------- Örnekleme ve yükseklik ----------
+        // Harita, sekmeler ve profil kartını state'e göre yeniden çizer
+        function refresh() {
+            drawRoutes();
+            renderTabs();
+            renderBody();
+            updateButtons();
+        }
+
+        // ---------- Örnekleme, yükseklik, istatistik ----------
         function sampleRoute(points) {
             const segments = [];
             let total = 0;
@@ -377,8 +430,15 @@
                     latitude: batch.map(p => p.lat.toFixed(6)).join(","),
                     longitude: batch.map(p => p.lng.toFixed(6)).join(",")
                 });
-                const response = await fetch(`${ELEVATION_API}?${params}`);
-                if (!response.ok) throw new Error(`Yükseklik servisi yanıt vermedi (HTTP ${response.status}).`);
+                let response;
+                // Dakikalık ücretsiz kota dolunca 429 döner: kota sıfırlanana kadar bekleyip yeniden dene
+                for (const wait of [5, 10, 20, 30, null]) {
+                    response = await fetch(`${ELEVATION_API}?${params}`);
+                    if (response.status !== 429 || wait === null) break;
+                    setMessage(`Yükseklik servisinin dakikalık kotası doldu, ${wait} sn sonra yeniden deneniyor…`);
+                    await new Promise(resolve => setTimeout(resolve, wait * 1000));
+                }
+                if (!response.ok) throw new Error(`Yükseklik servisi yanıt vermedi (HTTP ${response.status}). Bir dakika sonra yeniden deneyin.`);
                 const data = await response.json();
                 const values = [].concat(data.elevation).map(Number);
                 if (values.length !== batch.length || values.some(v => !Number.isFinite(v))) {
@@ -390,7 +450,7 @@
             return result;
         }
 
-        // Eğim, her noktanın iki yanında en az SLOPE_WINDOW kadar uzanan aralıktan hesaplanır.
+        // Eğim, her noktanın iki yanında toplam en az SLOPE_WINDOW uzanan aralıktan hesaplanır.
         function computeSlopes(samples) {
             const half = SLOPE_WINDOW / 2;
             let lo = 0, hi = 0;
@@ -403,36 +463,7 @@
             });
         }
 
-        async function analyze() {
-            if (state.route.length < 2 || state.busy) return;
-            setDrawing(false);
-            state.busy = true;
-            updateButtons();
-            setProgress(0);
-            setMessage("Yükseklikler alınıyor…");
-            try {
-                const samples = sampleRoute(state.route);
-                if (samples.length < 2) throw new Error("Güzergâh çok kısa.");
-                const elevations = await fetchElevations(samples);
-                samples.forEach((p, i) => { p.elevation = elevations[i]; });
-                computeSlopes(samples);
-                resetAnalysis();
-                state.samples = samples;
-                showStats();
-                renderChart();
-                setMessage(`${samples.length} nokta · Copernicus DEM 90 m (Open-Meteo)`, "ok");
-            } catch (error) {
-                console.error(error);
-                setMessage(error.message || "Yükseklik verisi alınamadı.", "error");
-            } finally {
-                state.busy = false;
-                setProgress(null);
-                updateButtons();
-            }
-        }
-
-        function showStats() {
-            const s = state.samples;
+        function computeStats(s) {
             const elev = s.map(p => p.elevation);
             let up = 0, down = 0, slopeSum = 0, maxSlope = 0;
             for (let i = 1; i < s.length; i++) {
@@ -441,110 +472,141 @@
                 slopeSum += Math.abs(s[i].slope) * (s[i].distance - s[i - 1].distance);
             }
             s.forEach(p => { maxSlope = Math.max(maxSlope, Math.abs(p.slope)); });
-            const total = s.at(-1).distance;
-            $("sDist").textContent = fmtDistance(total);
-            $("sMin").textContent = `${fmt(Math.min(...elev))} m`;
-            $("sMax").textContent = `${fmt(Math.max(...elev))} m`;
-            $("sAvg").textContent = `${fmt(elev.reduce((a, b) => a + b, 0) / elev.length)} m`;
-            $("sGain").innerHTML = `<span class="up">+${fmt(up)}</span> / <span class="down">−${fmt(down)}</span> m`;
-            $("sMaxSlope").textContent = `%${fmt(maxSlope, 1)}`;
-            $("sAvgSlope").textContent = `%${fmt(total > 0 ? slopeSum / total : 0, 1)}`;
+            const distance = s.at(-1).distance;
+            return {
+                distance, up, down, maxSlope,
+                min: Math.min(...elev), max: Math.max(...elev),
+                avg: elev.reduce((a, b) => a + b, 0) / elev.length,
+                avgSlope: distance > 0 ? slopeSum / distance : 0
+            };
         }
 
-        // ---------- Grafik ----------
-        function renderChart() {
-            const s = state.samples;
-            const km = s.at(-1).distance >= 2000;
-            const x = p => km ? p.distance / 1000 : p.distance;
-            const grid = { color: "rgba(38,50,56,.08)", drawTicks: false };
-            const ticks = { color: "#66767c", font: { family: "Inter", size: 10, weight: 700 }, padding: 6 };
-            $("empty").style.display = "none";
+        // Tüm güzergâhların örneklerini tek kuyrukta sorgular
+        async function analyzeRoutes() {
+            const jobs = state.routes.filter(r => !r.stats).map(r => ({ r, samples: sampleRoute(r.points) }));
+            if (jobs.some(j => j.samples.length < 2)) throw new Error("Güzergâh çok kısa.");
+            const elevations = await fetchElevations(jobs.flatMap(j => j.samples));
+            let k = 0;
+            jobs.forEach(({ r, samples }) => {
+                samples.forEach(p => { p.elevation = elevations[k++]; });
+                computeSlopes(samples);
+                r.samples = samples;
+                r.stats = computeStats(samples);
+            });
+        }
 
-            state.chart = new Chart($("chart"), {
-                type: "line",
-                data: {
-                    datasets: [
-                        {
-                            label: "Yükseklik",
-                            data: s.map(p => ({ x: x(p), y: p.elevation })),
-                            borderColor: "#2186b5",
-                            borderWidth: 2,
-                            backgroundColor: ({ chart }) => {
-                                const area = chart.chartArea;
-                                if (!area) return "rgba(33,134,181,.15)";
-                                const g = chart.ctx.createLinearGradient(0, area.top, 0, area.bottom);
-                                g.addColorStop(0, "rgba(33,134,181,.30)");
-                                g.addColorStop(1, "rgba(33,134,181,.02)");
-                                return g;
-                            },
-                            fill: true, tension: .2, pointRadius: 0, yAxisID: "y"
-                        },
-                        {
-                            label: "Eğim",
-                            data: s.map(p => ({ x: x(p), y: p.slope })),
-                            borderColor: "rgba(217,111,24,.85)",
-                            borderWidth: 1.2,
-                            fill: false, tension: .15, pointRadius: 0, yAxisID: "slope"
-                        }
-                    ]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    animation: false,
-                    parsing: false,
-                    interaction: { mode: "index", intersect: false },
-                    onHover: (_e, items) => { if (items.length) moveCursor(items[0].index); },
-                    plugins: {
-                        legend: {
-                            position: "top", align: "end",
-                            labels: { boxWidth: 14, boxHeight: 2, color: "#31434a", font: { family: "Inter", size: 11, weight: 700 } }
-                        },
-                        tooltip: {
-                            backgroundColor: "rgba(33,50,57,.94)",
-                            titleFont: { family: "Inter", weight: 800 },
-                            bodyFont: { family: "Inter", weight: 500 },
-                            callbacks: {
-                                title: items => fmtDistance(s[items[0].dataIndex].distance),
-                                label: c => c.datasetIndex === 0 ? ` Yükseklik: ${fmt(c.parsed.y)} m` : ` Eğim: %${fmt(c.parsed.y, 1)}`
-                            }
-                        }
-                    },
-                    scales: {
-                        x: { type: "linear", min: 0, max: x(s.at(-1)), grid, ticks,
-                             title: { display: true, text: km ? "km" : "m", color: "#66767c", font: { family: "Inter", size: 10, weight: 800 } } },
-                        y: { position: "left", grid, ticks: { ...ticks, callback: v => `${v} m` } },
-                        slope: { position: "right", grid: { display: false }, ticks: { ...ticks, color: "#b5601a", callback: v => `%${v}`, maxTicksLimit: 5 } }
-                    }
+        function setBusy(busy) {
+            state.busy = busy;
+            abLayer.eachLayer(m => busy ? m.dragging?.disable() : m.dragging?.enable());
+            updateButtons();
+        }
+
+        async function run(label, task) {
+            setBusy(true);
+            setProgress(0);
+            setMessage(label);
+            try {
+                await task();
+            } catch (error) {
+                console.error(error);
+                setBusy(false);
+                refresh();
+                setMessage(error.message || "Bir hata oluştu.", "error");
+            } finally {
+                setBusy(false);
+                setProgress(null);
+            }
+        }
+
+        function showResults() {
+            state.tab = state.routes.length > 1 ? "cmp" : 0;
+            refresh();
+        }
+
+        // ---------- A–B: kuş uçuşu + karayolu ----------
+        async function fetchRoad(a, b) {
+            const coords = [a, b].map(p => `${p.lng.toFixed(6)},${p.lat.toFixed(6)}`).join(";");
+            const response = await fetch(`${OSRM_API}/${coords}?overview=full&geometries=geojson`);
+            const data = await response.json().catch(() => ({}));
+            if (data.code === "NoRoute") throw new Error("bu iki nokta arasında yol yok");
+            if (!response.ok || data.code !== "Ok" || !data.routes?.length) {
+                throw new Error(data.message || `OSRM yanıt vermedi (HTTP ${response.status})`);
+            }
+            const route = data.routes[0];
+            const snap = Math.max(...(data.waypoints || []).map(w => w.distance || 0), 0);
+            return makeRoute("road", route.geometry.coordinates.map(c => L.latLng(c[1], c[0])), { duration: route.duration, snap });
+        }
+
+        function runAB() {
+            setMode(null);
+            state.routes = [makeRoute("air", [state.a, state.b])];
+            state.tab = 0;
+            drawAB();
+            refresh();
+            run("Karayolu hesaplanıyor…", async () => {
+                let roadError = null;
+                try {
+                    state.routes.push(await fetchRoad(state.a, state.b));
+                } catch (error) {
+                    roadError = error.message;
+                }
+                drawRoutes();
+                setMessage("Yükseklikler alınıyor…");
+                await analyzeRoutes();
+                showResults();
+                fitAll();
+
+                const [air, road] = state.routes;
+                if (!road) {
+                    setMessage(`Kuş uçuşu ${fmtDistance(air.stats.distance)} · Karayolu alınamadı: ${roadError}.`, "error");
+                } else if (road.snap > SNAP_WARN) {
+                    setMessage(`Dikkat: A veya B en yakın yola ${fmtDistance(road.snap)} uzak, karayolu oradan başlıyor.`, "error");
+                } else {
+                    setMessage(`Kuş uçuşu ${fmtDistance(air.stats.distance)} · Karayolu ${fmtDistance(road.stats.distance)}, ${fmtDuration(road.duration)}`, "ok");
                 }
             });
         }
 
-        function moveCursor(index) {
-            const p = state.samples[index];
-            if (!p) return;
-            if (!cursorMarker) {
-                cursorMarker = L.circleMarker([p.lat, p.lng], {
-                    radius: 6, color: "#fff", weight: 2, fillColor: "#2186b5", fillOpacity: 1, interactive: false
-                }).addTo(map);
-            } else {
-                cursorMarker.setLatLng([p.lat, p.lng]);
-            }
+        // ---------- Serbest çizim ve dosya ----------
+        function syncDraw() {
+            state.routes = state.drawPts.length ? [makeRoute("custom", state.drawPts.slice())] : [];
+            state.tab = 0;
+            refresh();
+            setMessage(state.drawPts.length
+                ? `${state.drawPts.length} nokta · ${fmtDistance(routeLength(state.drawPts))} · Enter: bitir, Ctrl+Z: geri al`
+                : "Haritaya tıklayarak nokta ekleyin.");
         }
 
-        $("chart").addEventListener("mouseleave", () => {
-            if (cursorMarker) { map.removeLayer(cursorMarker); cursorMarker = null; }
-        });
+        function finishDraw() {
+            setMode(null);
+            if (state.routes.length && state.routes[0].points.length >= 2) analyzeSingle();
+            else clearAll();
+        }
 
-        // ---------- Dosya içe aktarma ----------
+        function analyzeSingle() {
+            run("Yükseklikler alınıyor…", async () => {
+                await analyzeRoutes();
+                showResults();
+                const r = state.routes[0];
+                setMessage(`${r.name} · ${fmtDistance(r.stats.distance)} · ${r.samples.length} nokta, Copernicus DEM 90 m`, "ok");
+            });
+        }
+
+        function undo() {
+            if (state.mode !== "draw" || !state.drawPts.length || state.busy) return;
+            state.drawPts.pop();
+            syncDraw();
+        }
+
         function lineFromGeometry(g) {
             if (!g) return [];
+            const longest = list => list.reduce((a, b) => b.length > a.length ? b : a, []);
             switch (g.type) {
                 case "LineString": return g.coordinates;
-                case "MultiLineString": return g.coordinates.reduce((a, b) => b.length > a.length ? b : a, []);
+                case "MultiLineString": return longest(g.coordinates);
                 case "Polygon": return g.coordinates[0] || [];
-                case "MultiPolygon": return g.coordinates.map(poly => poly[0] || []).reduce((a, b) => b.length > a.length ? b : a, []);
-                case "GeometryCollection": return g.geometries.map(lineFromGeometry).reduce((a, b) => b.length > a.length ? b : a, []);
+                case "MultiPolygon": return longest(g.coordinates.map(poly => poly[0] || []));
+                case "GeometryCollection": return longest(g.geometries.map(lineFromGeometry));
                 default: return [];
             }
         }
@@ -552,8 +614,8 @@
         function routeFromGeoJSON(geojson) {
             const features = geojson.type === "FeatureCollection" ? geojson.features
                 : geojson.type === "Feature" ? [geojson] : [{ geometry: geojson }];
-            const best = features.map(f => lineFromGeometry(f.geometry)).reduce((a, b) => b.length > a.length ? b : a, []);
-            return best
+            return features.map(f => lineFromGeometry(f.geometry))
+                .reduce((a, b) => b.length > a.length ? b : a, [])
                 .filter(c => Number.isFinite(Number(c[0])) && Number.isFinite(Number(c[1])))
                 .map(c => L.latLng(Number(c[1]), Number(c[0])));
         }
@@ -576,19 +638,208 @@
         async function importFile(file) {
             if (!file || state.busy) return;
             try {
-                const route = routeFromGeoJSON(await readFile(file));
-                if (route.length < 2) throw new Error("Dosyada çizgi bulunamadı.");
-                setDrawing(false);
-                state.route = route;
-                routeChanged();
-                map.fitBounds(routeLayer.getBounds(), fitPadding());
-                setMessage(`${file.name} · ${route.length} nokta · ${fmtDistance(routeLength(route))}`);
+                const points = routeFromGeoJSON(await readFile(file));
+                if (points.length < 2) throw new Error("Dosyada çizgi bulunamadı.");
+                clearAll();
+                state.routes = [makeRoute("custom", points, { name: file.name })];
+                refresh();
+                fitAll();
+                analyzeSingle();
             } catch (error) {
                 console.error(error);
                 setMessage(error.message || "Dosya okunamadı.", "error");
             } finally {
                 $("fileInput").value = "";
             }
+        }
+
+        // ---------- Profil kartı ----------
+        function renderTabs() {
+            if (!state.routes.length) { $("tabs").innerHTML = `<span class="label">Profil</span>`; return; }
+            const tabs = state.routes.map((r, i) => ({ id: i, html: `${swatch(r)}${escapeHtml(r.name)}` }));
+            if (state.routes.length > 1) tabs.push({ id: "cmp", html: "Karşılaştırma" });
+            $("tabs").innerHTML = tabs.map(t =>
+                `<button type="button" class="tab${t.id === state.tab ? " on" : ""}" data-tab="${t.id}">${t.html}</button>`
+            ).join("");
+        }
+
+        function selectTab(tab) {
+            if (tab === state.tab) return;
+            state.tab = tab;
+            drawRoutes();
+            renderTabs();
+            renderBody();
+        }
+
+        function statsHtml(r) {
+            const s = r.stats;
+            const items = [["Mesafe", fmtDistance(s.distance)]];
+            if (Number.isFinite(r.duration)) items.push(["Süre (araç)", fmtDuration(r.duration)]);
+            items.push(
+                ["Min", `${fmt(s.min)} m`],
+                ["Maks", `${fmt(s.max)} m`],
+                ["Ortalama", `${fmt(s.avg)} m`],
+                ["Tırmanış / İniş", `<span class="up">+${fmt(s.up)}</span> / <span class="down">−${fmt(s.down)}</span> m`],
+                ["Maks eğim", `%${fmt(s.maxSlope, 1)}`],
+                ["Ort. eğim", `%${fmt(s.avgSlope, 1)}`]
+            );
+            return items.map(([label, value]) => `<div class="stat"><small>${label}</small><b>${value}</b></div>`).join("");
+        }
+
+        function compareTable() {
+            const [r0, r1] = state.routes;
+            const m = v => `${fmt(v)} m`;
+            const pct = v => `%${fmt(v, 1)}`;
+            const rows = [
+                ["Mesafe", r => r.stats.distance, fmtDistance],
+                ["Süre (araç)", r => r.duration, fmtDuration],
+                ["Min yükseklik", r => r.stats.min, m],
+                ["Maks yükseklik", r => r.stats.max, m],
+                ["Tırmanış", r => r.stats.up, m],
+                ["İniş", r => r.stats.down, m],
+                ["Maks eğim", r => r.stats.maxSlope, pct],
+                ["Ort. eğim", r => r.stats.avgSlope, pct]
+            ];
+            const cell = (r, get, f) => Number.isFinite(get(r)) ? f(get(r)) : "—";
+            const diff = (get, f) => {
+                const a = get(r0), b = get(r1);
+                if (!Number.isFinite(a) || !Number.isFinite(b)) return "—";
+                return `${b - a >= 0 ? "+" : "−"}${f(Math.abs(b - a))}`;
+            };
+            const body = rows.map(([label, get, f]) =>
+                `<tr><th>${label}</th><td>${cell(r0, get, f)}</td><td>${cell(r1, get, f)}</td><td class="diff">${diff(get, f)}</td></tr>`
+            ).join("");
+            const ratio = r1.stats.distance / r0.stats.distance;
+            return `<table>
+                <thead><tr><th></th><th>${swatch(r0)}${escapeHtml(r0.name)}</th><th>${swatch(r1)}${escapeHtml(r1.name)}</th><th>Fark</th></tr></thead>
+                <tbody>${body}
+                    <tr class="ratio"><th>Dolambaç oranı</th><td colspan="3">×${fmt(ratio, 2)}</td></tr>
+                </tbody></table>`;
+        }
+
+        function renderBody() {
+            if (state.chart) { state.chart.destroy(); state.chart = null; }
+            clearCursors();
+            const body = $("body");
+            const tabRoute = state.routes[state.tab];
+            const ready = state.tab === "cmp" ? state.routes.every(r => r.stats) : tabRoute?.stats;
+            if (!ready) {
+                body.innerHTML = `<div class="empty">${!state.routes.length ? "Profil yok" : state.busy ? "Profil hesaplanıyor…" : "Profil çıkarılamadı"}</div>`;
+                return;
+            }
+            if (state.tab === "cmp") {
+                body.innerHTML = `<div class="cmp"><div class="cmp-table">${compareTable()}</div><div class="chart-box"><canvas id="chart"></canvas></div></div>`;
+                renderChart(state.routes, false);
+            } else {
+                body.innerHTML = `<div class="stats">${statsHtml(tabRoute)}</div><div class="chart-box"><canvas id="chart"></canvas></div>`;
+                renderChart([tabRoute], true);
+            }
+            $("chart").addEventListener("mouseleave", clearCursors);
+        }
+
+        // ---------- Grafik ----------
+        function renderChart(routes, withSlope) {
+            const maxDistance = Math.max(...routes.map(r => r.stats.distance));
+            const km = maxDistance >= 2000;
+            const toX = d => km ? d / 1000 : d;
+            const unit = km ? "km" : "m";
+            const font = { family: "Inter", size: 10, weight: 700 };
+            const grid = { color: "rgba(38,50,56,.08)", drawTicks: false };
+            const ticks = { color: "#66767c", font, padding: 6 };
+
+            const datasets = routes.map(r => ({
+                label: withSlope ? "Yükseklik" : r.name,
+                data: r.samples.map(p => ({ x: toX(p.distance), y: p.elevation })),
+                borderColor: r.color,
+                borderDash: !withSlope && r.dash ? [6, 4] : [],
+                borderWidth: 2,
+                backgroundColor: withSlope ? ({ chart }) => {
+                    const area = chart.chartArea;
+                    if (!area) return alpha(r.color, .15);
+                    const g = chart.ctx.createLinearGradient(0, area.top, 0, area.bottom);
+                    g.addColorStop(0, alpha(r.color, .28));
+                    g.addColorStop(1, alpha(r.color, .02));
+                    return g;
+                } : r.color,
+                fill: withSlope,
+                tension: .2,
+                pointRadius: 0,
+                yAxisID: "y"
+            }));
+            if (withSlope) {
+                datasets.push({
+                    label: "Eğim",
+                    data: routes[0].samples.map(p => ({ x: toX(p.distance), y: p.slope })),
+                    borderColor: alpha(SLOPE_COLOR, .8),
+                    backgroundColor: SLOPE_COLOR,
+                    borderWidth: 1.2, fill: false, tension: .15, pointRadius: 0, yAxisID: "slope"
+                });
+            }
+
+            const scales = {
+                x: { type: "linear", min: 0, max: toX(maxDistance), grid, ticks,
+                     title: { display: true, text: unit, color: "#66767c", font: { ...font, weight: 800 } } },
+                y: { position: "left", grid, ticks: { ...ticks, callback: v => `${v} m` } }
+            };
+            if (withSlope) {
+                scales.slope = { position: "right", grid: { display: false },
+                                 ticks: { ...ticks, color: SLOPE_COLOR, callback: v => `%${v}`, maxTicksLimit: 5 } };
+            }
+
+            state.chart = new Chart($("chart"), {
+                type: "line",
+                data: { datasets },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: false,
+                    parsing: false,
+                    interaction: withSlope ? { mode: "index", intersect: false } : { mode: "nearest", axis: "x", intersect: false },
+                    onHover: (event, _items, chart) => {
+                        const d = chart.scales.x.getValueForPixel(event.x) * (km ? 1000 : 1);
+                        routes.forEach(r => moveCursor(r, d));
+                    },
+                    plugins: {
+                        legend: {
+                            position: "top", align: "end",
+                            labels: { boxWidth: 14, boxHeight: 2, color: "#31434a", font: { family: "Inter", size: 11, weight: 700 } }
+                        },
+                        tooltip: {
+                            backgroundColor: "rgba(33,50,57,.94)",
+                            titleFont: { family: "Inter", weight: 800 },
+                            bodyFont: { family: "Inter", weight: 500 },
+                            callbacks: {
+                                title: items => `${fmt(items[0].parsed.x, km ? 2 : 0)} ${unit}`,
+                                label: c => c.dataset.yAxisID === "slope"
+                                    ? ` Eğim: %${fmt(c.parsed.y, 1)}`
+                                    : ` ${c.dataset.label}: ${fmt(c.parsed.y)} m`
+                            }
+                        }
+                    },
+                    scales
+                }
+            });
+        }
+
+        function moveCursor(route, distance) {
+            const key = state.routes.indexOf(route);
+            if (!Number.isFinite(distance) || distance < 0 || distance > route.stats.distance) {
+                if (state.cursors[key]) { map.removeLayer(state.cursors[key]); delete state.cursors[key]; }
+                return;
+            }
+            const p = route.samples.reduce((best, s) => Math.abs(s.distance - distance) < Math.abs(best.distance - distance) ? s : best);
+            if (!state.cursors[key]) {
+                state.cursors[key] = L.circleMarker([p.lat, p.lng], {
+                    radius: 6, color: "#fff", weight: 2, fillColor: route.color, fillOpacity: 1, interactive: false
+                }).addTo(map);
+            } else {
+                state.cursors[key].setLatLng([p.lat, p.lng]);
+            }
+        }
+
+        function clearCursors() {
+            Object.values(state.cursors).forEach(m => map.removeLayer(m));
+            state.cursors = {};
         }
 
         // ---------- Dışa aktarma ----------
@@ -606,14 +857,17 @@
         function exportCsv() {
             // Türkçe Excel için ; ayraç ve virgüllü ondalık
             const num = (v, d) => v.toFixed(d).replace(".", ",");
-            const rows = [["Mesafe (m)", "Enlem", "Boylam", "Yükseklik (m)", "Eğim (%)"]];
-            state.samples.forEach(p => rows.push([num(p.distance, 2), num(p.lat, 7), num(p.lng, 7), num(p.elevation, 1), num(p.slope, 2)]));
-            const csv = "﻿" + rows.map(r => r.join(";")).join("\r\n");
+            const rows = [["Güzergâh", "Mesafe (m)", "Enlem", "Boylam", "Yükseklik (m)", "Eğim (%)"]];
+            state.routes.filter(r => r.stats).forEach(r => r.samples.forEach(p => rows.push([
+                r.name.replace(/;/g, ","), num(p.distance, 2), num(p.lat, 7), num(p.lng, 7), num(p.elevation, 1), num(p.slope, 2)
+            ])));
+            const csv = "﻿" + rows.map(row => row.join(";")).join("\r\n");
             download(new Blob([csv], { type: "text/csv;charset=utf-8" }), `profil-${stamp()}.csv`);
         }
 
         function exportPng() {
             const source = $("chart");
+            if (!source) return;
             const canvas = document.createElement("canvas");
             canvas.width = source.width;
             canvas.height = source.height;
@@ -626,29 +880,51 @@
 
         // ---------- Olaylar ----------
         map.on("click", e => {
-            if (!state.drawing) return;
-            state.route.push(e.latlng);
-            routeChanged();
+            if (state.busy) return;
+            if (state.mode === "ab") {
+                if (!state.a) {
+                    state.a = e.latlng;
+                    drawAB();
+                    updateButtons();
+                    setMessage("B noktasını seçin.");
+                } else {
+                    state.b = e.latlng;
+                    runAB();
+                }
+            } else if (state.mode === "draw") {
+                state.drawPts.push(e.latlng);
+                syncDraw();
+            }
         });
+
         map.on("mousemove", e => {
             const { lat, lng } = e.latlng;
             $("coords").textContent = `${fmt(Math.abs(lat), 5)}° ${lat >= 0 ? "K" : "G"} · ${fmt(Math.abs(lng), 5)}° ${lng >= 0 ? "D" : "B"}`;
         });
 
-        function undo() {
-            if (!state.route.length || state.busy) return;
-            state.route.pop();
-            routeChanged();
-        }
-
-        $("drawBtn").addEventListener("click", () => setDrawing(!state.drawing));
+        $("abBtn").addEventListener("click", () => {
+            if (state.mode === "ab") { setMode(null); if (!state.b) clearAll(); return; }
+            clearAll();
+            setMode("ab");
+            setMessage("A noktasını seçin. Noktaları sonradan sürükleyebilirsiniz.");
+        });
+        $("drawBtn").addEventListener("click", () => {
+            if (state.mode === "draw") { finishDraw(); return; }
+            clearAll();
+            setMode("draw");
+            setMessage("Haritaya tıklayarak nokta ekleyin.");
+        });
         $("uploadBtn").addEventListener("click", () => $("fileInput").click());
         $("fileInput").addEventListener("change", () => importFile($("fileInput").files[0]));
         $("undoBtn").addEventListener("click", undo);
         $("clearBtn").addEventListener("click", clearAll);
-        $("analyzeBtn").addEventListener("click", analyze);
         $("csvBtn").addEventListener("click", exportCsv);
         $("pngBtn").addEventListener("click", exportPng);
+
+        $("tabs").addEventListener("click", e => {
+            const button = e.target.closest("[data-tab]");
+            if (button) selectTab(button.dataset.tab === "cmp" ? "cmp" : Number(button.dataset.tab));
+        });
 
         $("collapse").addEventListener("click", () => {
             const collapsed = document.body.classList.toggle("collapsed");
@@ -681,12 +957,16 @@
         });
 
         window.addEventListener("keydown", e => {
-            if (!state.drawing) return;
-            if (e.key === "Escape" || e.key === "Enter") setDrawing(false);
-            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); }
+            if (state.mode === "draw") {
+                if (e.key === "Enter" || e.key === "Escape") finishDraw();
+                if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); }
+            } else if (state.mode === "ab" && e.key === "Escape") {
+                setMode(null);
+                if (!state.b) clearAll();
+            }
         });
 
-        updateButtons();
+        clearAll();
     </script>
 </body>
 </html>
