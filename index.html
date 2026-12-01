@@ -1,0 +1,1120 @@
+<!DOCTYPE html>
+<!--
+    Türkiye Pafta Bölümleme Aracı
+    1/250.000'den 1/1.000'e kadar Türkiye pafta bölümlemesini harita üzerinde
+    adım adım gösterir. Ayrıntılı anlatım için README.md dosyasına bakın.
+-->
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MaviGIS Türkiye Pafta Bölümleme Aracı</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;700;800;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <!-- Proj4js 2.20.9 (MIT lisansı) yerel kopyası: koordinat dönüşümleri bu dosya ile yapılır. -->
+    <script src="vendor/coordinate-engine.min.js"></script>
+    <style>
+        :root {
+            color-scheme: light;
+            font-family: "Inter", system-ui, sans-serif;
+        }
+
+        * { box-sizing: border-box; }
+        html, body, #map { width: 100%; height: 100%; margin: 0; }
+        body { overflow: hidden; background: #dce5e8; }
+
+        #ui-panel {
+            position: absolute;
+            z-index: 1000;
+            top: 15px;
+            left: 55px;
+            max-width: min(720px, calc(100vw - 125px));
+            min-height: 46px;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 7px;
+            padding: 11px 17px;
+            overflow: hidden;
+            border: 1px solid rgba(255, 255, 255, .72);
+            border-radius: 12px;
+            background: rgba(255, 255, 255, .94);
+            box-shadow: 0 8px 28px rgba(29, 55, 64, .17);
+            color: #263238;
+            font-size: 14px;
+            font-weight: 700;
+            backdrop-filter: blur(8px);
+        }
+
+        .nav-link {
+            max-width: 180px;
+            overflow: hidden;
+            color: #1671a5;
+            cursor: pointer;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .nav-link:hover { color: #008d85; }
+        .nav-sep { color: #a2adb1; }
+        .nav-current {
+            max-width: 220px;
+            overflow: hidden;
+            color: #c83e32;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        #scale-badge {
+            position: absolute;
+            z-index: 1000;
+            right: 15px;
+            top: 15px;
+            padding: 9px 12px;
+            border: 1px solid rgba(255,255,255,.72);
+            border-radius: 10px;
+            background: rgba(33, 50, 57, .88);
+            box-shadow: 0 6px 20px rgba(0,0,0,.16);
+            color: white;
+            font-size: 12px;
+            font-weight: 800;
+            letter-spacing: .2px;
+            pointer-events: none;
+        }
+
+        #floating-toggle, #projection-toggle {
+            position: absolute;
+            z-index: 1000;
+            left: 16px;
+            bottom: 22px;
+            transform: none;
+            display: none;
+            align-items: center;
+            gap: 11px;
+            padding: 8px 14px;
+            border: 1px solid rgba(255,255,255,.75);
+            border-radius: 30px;
+            background: rgba(255, 255, 255, .95);
+            box-shadow: 0 6px 24px rgba(0,0,0,.2);
+            font-size: 13px;
+            font-weight: 800;
+            backdrop-filter: blur(8px);
+        }
+
+        #projection-toggle { bottom: 76px; }
+
+        #search-panel {
+            position: absolute;
+            z-index: 1000;
+            left: 55px;
+            top: 72px;
+            display: grid;
+            gap: 7px;
+            width: min(430px, calc(100vw - 70px));
+            padding: 10px;
+            border: 1px solid rgba(255,255,255,.78);
+            border-radius: 11px;
+            background: rgba(255,255,255,.94);
+            box-shadow: 0 5px 18px rgba(0,0,0,.14);
+            color: #31434a;
+            backdrop-filter: blur(8px);
+        }
+        .search-row { display: flex; gap: 6px; }
+        .search-row input {
+            min-width: 0;
+            flex: 1;
+            height: 34px;
+            padding: 0 10px;
+            border: 1px solid #c7d2d6;
+            border-radius: 7px;
+            outline: none;
+            color: #243b44;
+            font: 700 12px "Inter", sans-serif;
+        }
+        .search-row input:focus { border-color: #2588b4; box-shadow: 0 0 0 2px rgba(37,136,180,.15); }
+        .search-row button {
+            padding: 0 12px;
+            border: 0;
+            border-radius: 7px;
+            background: #167aa5;
+            color: white;
+            cursor: pointer;
+            font: 800 12px "Inter", sans-serif;
+        }
+        .coordinate-input { max-width: 118px; }
+        #search-message { min-height: 14px; color: #b64035; font-size: 11px; font-weight: 700; }
+
+        .switch { position: relative; width: 44px; height: 24px; }
+        .switch input { width: 0; height: 0; opacity: 0; }
+        .slider {
+            position: absolute;
+            inset: 0;
+            border-radius: 24px;
+            background: #248fc1;
+            cursor: pointer;
+            transition: .22s;
+        }
+        .slider::before {
+            position: absolute;
+            left: 3px;
+            bottom: 3px;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: #fff;
+            box-shadow: 0 2px 4px rgba(0,0,0,.25);
+            content: "";
+            transition: .22s;
+        }
+        input:checked + .slider { background: #dd741c; }
+        input:checked + .slider::before { transform: translateX(20px); }
+        .mode-active { color: #27373d; }
+        .mode-inactive { color: #9aa6aa; }
+
+        .interactive-box { transition: fill-opacity .14s ease; }
+        .interactive-box:hover { fill-opacity: .27 !important; cursor: pointer; }
+        .active-box { cursor: default; }
+
+        .leaflet-tooltip.grid-label-shell {
+            width: 0 !important;
+            height: 0 !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            overflow: visible !important;
+            border: 0 !important;
+            background: transparent !important;
+            box-shadow: none !important;
+            pointer-events: none !important;
+        }
+
+        .leaflet-tooltip.grid-label-shell::before { display: none; }
+
+        .grid-text-inner {
+            position: absolute;
+            left: 0;
+            top: 0;
+            display: block;
+            padding: 2px 3px;
+            overflow: visible;
+            transform: translate(-50%, -50%);
+            font-size: var(--label-size);
+            font-weight: 900;
+            line-height: 1.08;
+            text-align: center;
+            text-overflow: clip;
+            white-space: nowrap;
+        }
+
+        .grid-text-inner .label-caption {
+            display: inline-block;
+            max-width: none;
+            overflow: visible;
+            text-overflow: clip;
+            white-space: nowrap;
+        }
+
+        .parent-label .grid-text-inner {
+            padding: 0 3px;
+        }
+
+        .parent-label .label-caption {
+            display: inline-block;
+            padding: 4px 7px;
+            overflow: visible;
+            border: 1px solid rgba(255,255,255,.82);
+            border-radius: 7px;
+            background: rgba(255,255,255,.76);
+            box-shadow: 0 2px 8px rgba(32,48,56,.16);
+            text-overflow: clip;
+            vertical-align: middle;
+        }
+
+        .top-title .grid-text-inner {
+            transform: translate(-50%, calc(-100% - 7px));
+        }
+
+        .leaflet-tooltip.coord-label-shell,
+        .leaflet-tooltip.dom-label-shell {
+            padding: 0 !important;
+            border: 0 !important;
+            background: transparent !important;
+            box-shadow: none !important;
+            pointer-events: none !important;
+        }
+        .leaflet-tooltip.coord-label-shell::before,
+        .leaflet-tooltip.dom-label-shell::before { display: none; }
+        .corner-coordinate {
+            min-width: 135px;
+            padding: 5px 7px;
+            border: 1px solid rgba(28,53,63,.28);
+            border-radius: 6px;
+            background: rgba(255,255,255,.91);
+            box-shadow: 0 2px 8px rgba(0,0,0,.13);
+            color: #1c3f4c;
+            font: 700 11px/1.35 "Inter", sans-serif;
+            white-space: nowrap;
+        }
+        .dom-caption {
+            padding: 6px 10px;
+            border-radius: 7px;
+            background: rgba(30,47,54,.91);
+            color: white;
+            font: 800 12px/1.2 "Inter", sans-serif;
+            white-space: nowrap;
+        }
+        .zone-number-label {
+            color: rgba(29,73,112,.26);
+            font: 900 64px/1 "Inter", sans-serif;
+            text-shadow: 0 1px 0 rgba(255,255,255,.8);
+        }
+        .meridian-label {
+            padding: 2px 5px;
+            border-radius: 4px;
+            background: rgba(255,255,255,.82);
+            color: #234957;
+            font: 800 11px/1 "Inter", sans-serif;
+            white-space: nowrap;
+        }
+        .coordinate-popup { min-width: 285px; }
+        .coordinate-popup h3 { margin: 0 0 8px; color: #173f4d; font-size: 14px; }
+        .coordinate-popup table { width: 100%; border-collapse: collapse; font-size: 11px; }
+        .coordinate-popup th, .coordinate-popup td { padding: 4px 5px; border-bottom: 1px solid #e1e7e9; text-align: right; }
+        .coordinate-popup th:first-child { text-align: left; }
+        .coordinate-popup .popup-note { margin: 7px 0 0; color: #69787e; font-size: 10px; }
+
+        .lbl-250k { color: #243a44; letter-spacing: .7px; text-shadow: 0 1px 0 #fff; }
+        .lbl-100k { color: #fff; text-shadow: -1px -1px 0 #243238, 1px -1px 0 #243238, -1px 1px 0 #243238, 1px 1px 0 #243238; }
+        .lbl-50k { color: #b9362d; text-shadow: 0 1px 0 #fff; }
+        .lbl-10k, .lbl-25k { color: #146f9b; text-shadow: 0 1px 0 #fff; }
+        .lbl-5k { color: #78378e; text-shadow: 0 1px 0 #fff; }
+        .lbl-2k { color: #bd4e0e; text-shadow: 0 1px 0 #fff; }
+        .lbl-1k { color: #087b68; text-shadow: 0 1px 0 #fff; }
+
+        @media (max-width: 720px) {
+            #ui-panel { left: 12px; top: 12px; max-width: calc(100vw - 24px); padding-right: 92px; }
+            #scale-badge { right: 22px; top: 20px; }
+            #floating-toggle { bottom: 72px; width: max-content; max-width: calc(100vw - 24px); }
+            #projection-toggle { bottom: 123px; width: max-content; max-width: calc(100vw - 24px); }
+            #search-panel { left: 12px; top: 70px; width: calc(100vw - 24px); }
+        }
+    </style>
+</head>
+<body>
+    <div id="ui-panel" aria-label="Pafta yolu"></div>
+    <div id="scale-badge">1/250.000</div>
+    <div id="search-panel">
+        <div class="search-row">
+            <input id="sheet-code-search" type="text" autocomplete="off" placeholder="Pafta kodu ile ara (örn. F21-d-24-a-1-c)">
+            <button id="sheet-search-button" type="button">Paftaya git</button>
+        </div>
+        <div class="search-row">
+            <input id="longitude-search" class="coordinate-input" type="number" step="any" placeholder="Boylam">
+            <input id="latitude-search" class="coordinate-input" type="number" step="any" placeholder="Enlem">
+            <button id="coordinate-search-button" type="button">Koordinattan bul</button>
+        </div>
+        <div id="search-message" role="status"></div>
+    </div>
+
+    <div id="floating-toggle">
+        <span id="lbl10k" class="mode-active">1/10.000 Kadastral</span>
+        <label class="switch" aria-label="1/10.000 ve 1/25.000 arasında geçiş">
+            <input type="checkbox" id="modeSwitch">
+            <span class="slider"></span>
+        </label>
+        <span id="lbl25k" class="mode-inactive">1/25.000 Topoğrafik</span>
+    </div>
+
+    <div id="projection-toggle">
+        <span id="lbl3deg" class="mode-active">3° Gauss-Krüger</span>
+        <label class="switch" aria-label="3 ve 6 derece dilim arasında geçiş">
+            <input type="checkbox" id="projectionSwitch">
+            <span class="slider"></span>
+        </label>
+        <span id="lbl6deg" class="mode-inactive">6° UTM</span>
+    </div>
+
+    <div id="map"></div>
+
+    <script>
+        const map = L.map("map", {
+            center: [39, 35],
+            zoom: 6,
+            minZoom: 5,
+            maxZoom: 21,
+            zoomControl: false
+        });
+
+        L.control.zoom({ position: "bottomright" }).addTo(map);
+        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+            attribution: "© OpenStreetMap katkıda bulunanlar",
+            opacity: .72,
+            maxZoom: 21,
+            maxNativeZoom: 19
+        }).addTo(map);
+
+        map.createPane("gridLabels");
+        map.getPane("gridLabels").style.zIndex = 650;
+        map.getPane("gridLabels").style.pointerEvents = "none";
+        map.createPane("parentLabels");
+        map.getPane("parentLabels").style.zIndex = 675;
+        map.getPane("parentLabels").style.pointerEvents = "none";
+        map.createPane("coordinateLabels");
+        map.getPane("coordinateLabels").style.zIndex = 710;
+        map.getPane("coordinateLabels").style.pointerEvents = "none";
+
+        const zonesLayer = L.featureGroup().addTo(map);
+        const gridsLayer = L.featureGroup().addTo(map);
+        const coordinateLayer = L.featureGroup().addTo(map);
+        const letters100k = ["D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "R"];
+
+        // 1/250.000 pafta adları, Türkiye pafta indeksinin
+        // 25°30′–45° doğu / 35°–42° kuzey hücrelerinden okunmuştur.
+        const names250k = [
+            ["EDİRNE", "KIRKLARELİ", "İSTANBUL", "EREĞLİ", "ZONGULDAK", "KASTAMONU", "SİNOP", "SAMSUN", "PERŞEMBE", "AKÇAABAT", "ARTVİN", "ARDAHAN", "TİFLİS"],
+            ["ÇANAKKALE", "BANDIRMA", "BURSA", "ADAPAZARI", "BOLU", "ÇANKIRI", "ÇORUM", "TOKAT", "GİRESUN", "TRABZON", "TORTUM", "KARS", "ERİVAN"],
+            ["AYVALIK", "BALIKESİR", "KÜTAHYA", "ESKİŞEHİR", "ANKARA", "KIRŞEHİR", "YOZGAT", "SİVAS", "DİVRİĞİ", "ERZİNCAN", "ERZURUM", "AĞRI", "DOĞUBAYAZIT"],
+            ["URLA", "İZMİR", "UŞAK", "AFYON", "ILGIN", "AKSARAY", "KAYSERİ", "ELBİSTAN", "MALATYA", "ELAZIĞ", "MUŞ", "VAN", "BAŞKALE"],
+            ["SAMOS", "AYDIN", "DENİZLİ", "ISPARTA", "KONYA", "KARAMAN", "ADANA", "GAZİANTEP", "ŞANLIURFA", "DİYARBAKIR", "MARDİN", "CİZRE", "HAKKARİ"],
+            ["KALİMNOS", "MARMARİS", "FETHİYE", "ANTALYA", "ALANYA", "SİLİFKE", "MERSİN", "ANTAKYA", "SURUÇ", "CEYLANPINAR", "HASEKE", "MUSUL", "ERBİL"],
+            ["", "", "", "", "", "", "", "HUMUS", "PALMİRA", "", "", "", ""]
+        ];
+
+        const state = {
+            active250k: null,
+            active100k: null,
+            active50k: null,
+            active25k: null,
+            active10k: null,
+            active5k: null,
+            active2k: null,
+            active1k: null,
+            mode50k: "10k",
+            projectionMode: "3deg"
+        };
+
+        const levelConfig = {
+            "250k": { stateKey: "active250k", className: "lbl-250k", scale: "1/250.000", color: "#29434e", fill: "#3096c8" },
+            "100k": { stateKey: "active100k", className: "lbl-100k", scale: "1/100.000", color: "#26373e", fill: "#26373e" },
+            "50k": { stateKey: "active50k", className: "lbl-50k", scale: "1/50.000", color: "#bd3b31", fill: "#bd3b31" },
+            "25k": { stateKey: "active25k", className: "lbl-25k", scale: "1/25.000", color: "#d96f18", fill: "#d96f18" },
+            "10k": { stateKey: "active10k", className: "lbl-10k", scale: "1/10.000", color: "#2186b5", fill: "#2186b5" },
+            "5k": { stateKey: "active5k", className: "lbl-5k", scale: "1/5.000", color: "#7c3b91", fill: "#7c3b91" },
+            "2k": { stateKey: "active2k", className: "lbl-2k", scale: "1/2.000", color: "#c45413", fill: "#c45413" },
+            "1k": { stateKey: "active1k", className: "lbl-1k", scale: "1/1.000", color: "#0b806d", fill: "#0b806d" }
+        };
+
+        function makeBounds(south, west, north, east) {
+            return L.latLngBounds([south, west], [north, east]);
+        }
+
+        function get250Sheets() {
+            const sheets = [];
+            for (let row = 0; row < names250k.length; row++) {
+                for (let col = 0; col < names250k[row].length; col++) {
+                    const north = 42 - row;
+                    const west = 25.5 + col * 1.5;
+                    sheets.push({
+                        id: `${row}:${col}`,
+                        name: names250k[row][col],
+                        bounds: makeBounds(north - 1, west, north, west + 1.5),
+                        row,
+                        col
+                    });
+                }
+            }
+            return sheets;
+        }
+
+        const sheets250k = get250Sheets();
+
+        function get250ForPoint(point) {
+            const row = Math.floor(42 - point.lat);
+            const col = Math.floor((point.lng - 25.5) / 1.5);
+            return sheets250k.find(sheet => sheet.row === row && sheet.col === col) || null;
+        }
+
+        function get100kName(north, west) {
+            const letterIndex = Math.round((42.5 - north) / .5);
+            const column = 15 + Math.round((west - 25.5) / .5);
+            return `${letters100k[letterIndex] || "?"}${column}`;
+        }
+
+        function get100kChildren(sheet250) {
+            const children = [];
+            const north = sheet250.bounds.getNorth();
+            const west = sheet250.bounds.getWest();
+            for (let row = 0; row < 2; row++) {
+                for (let col = 0; col < 3; col++) {
+                    const childNorth = north - row * .5;
+                    const childWest = west + col * .5;
+                    children.push({
+                        name: get100kName(childNorth, childWest),
+                        bounds: makeBounds(childNorth - .5, childWest, childNorth, childWest + .5)
+                    });
+                }
+            }
+            return children;
+        }
+
+        function get2x2Quads(bounds, type) {
+            const n = bounds.getNorth();
+            const s = bounds.getSouth();
+            const w = bounds.getWest();
+            const e = bounds.getEast();
+            const midLat = (n + s) / 2;
+            const midLon = (w + e) / 2;
+            const labels = type === "abcd" ? ["a", "b", "d", "c"] : ["1", "2", "4", "3"];
+            return [
+                { id: labels[0], bounds: makeBounds(midLat, w, n, midLon) },
+                { id: labels[1], bounds: makeBounds(midLat, midLon, n, e) },
+                { id: labels[2], bounds: makeBounds(s, w, midLat, midLon) },
+                { id: labels[3], bounds: makeBounds(s, midLon, midLat, e) }
+            ];
+        }
+
+        function get10kChildren(bounds) {
+            const n = bounds.getNorth();
+            const s = bounds.getSouth();
+            const w = bounds.getWest();
+            const e = bounds.getEast();
+            const latStep = (n - s) / 5;
+            const lonStep = (e - w) / 5;
+            const children = [];
+            for (let row = 0; row < 5; row++) {
+                for (let col = 0; col < 5; col++) {
+                    const number = row * 5 + col + 1;
+                    children.push({
+                        id: String(number).padStart(2, "0"),
+                        bounds: makeBounds(n - (row + 1) * latStep, w + col * lonStep, n - row * latStep, w + (col + 1) * lonStep)
+                    });
+                }
+            }
+            return children;
+        }
+
+        function setSearchMessage(message, isError = false) {
+            const element = document.getElementById("search-message");
+            element.textContent = message;
+            element.style.color = isError ? "#b42318" : "#16734a";
+        }
+
+        function formatSheetCode(value) {
+            const compact = value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 9);
+            if (!compact) return "";
+            const parts = [compact.slice(0, Math.min(3, compact.length))];
+            let cursor = 3;
+            [1, 2, 1, 1, 1].forEach(length => {
+                if (cursor >= compact.length) return;
+                parts.push(compact.slice(cursor, cursor + length).toLowerCase());
+                cursor += length;
+            });
+            return parts.join("-");
+        }
+
+        function setTenThousandMode() {
+            state.mode50k = "10k";
+            document.getElementById("modeSwitch").checked = false;
+            document.getElementById("lbl10k").className = "mode-active";
+            document.getElementById("lbl25k").className = "mode-inactive";
+        }
+
+        function clearActiveSheets() {
+            Object.keys(state).filter(key => key.startsWith("active")).forEach(key => { state[key] = null; });
+        }
+
+        function get100kByCode(code) {
+            const match = code.match(/^([D-HJ-PR])(\d{2})$/i);
+            if (!match) return null;
+            const letter = match[1].toUpperCase();
+            const column = Number(match[2]);
+            const letterIndex = letters100k.indexOf(letter);
+            if (letterIndex < 0 || column < 15 || column > 53) return null;
+            const north = 42.5 - letterIndex * .5;
+            const west = 25.5 + (column - 15) * .5;
+            const item = { name: `${letter}${column}`, bounds: makeBounds(north - .5, west, north, west + .5) };
+            const parent = get250ForPoint(item.bounds.getCenter());
+            return parent ? { parent, item } : null;
+        }
+
+        function namedChild(parent, type, id, level) {
+            const child = get2x2Quads(parent.bounds, type).find(candidate => candidate.id === id);
+            if (!child) return null;
+            child.name = `${parent.name}-${child.id}`;
+            return child;
+        }
+
+        function navigateToSheetCode(rawCode) {
+            const formatted = formatSheetCode(rawCode);
+            document.getElementById("sheet-code-search").value = formatted;
+            const parts = formatted.split("-");
+            const base = get100kByCode(parts[0] || "");
+            if (!base) {
+                setSearchMessage("Geçerli bir pafta kodu girin (minimum F21).", true);
+                return;
+            }
+            if (parts.length > 1 && !/^[a-d]$/.test(parts[1])) {
+                setSearchMessage("1/50.000 pafta eki a, b, c veya d olmalı.", true); return;
+            }
+            if (parts.length > 2 && !/^(0[1-9]|1\d|2[0-5])$/.test(parts[2])) {
+                setSearchMessage("1/10.000 pafta numarası 01–25 arasında olmalı.", true); return;
+            }
+            if (parts.length > 3 && !/^[a-d]$/.test(parts[3])) {
+                setSearchMessage("1/5.000 pafta eki a, b, c veya d olmalı.", true); return;
+            }
+            if (parts.length > 4 && !/^[1-4]$/.test(parts[4])) {
+                setSearchMessage("1/2.000 pafta eki 1–4 arasında olmalı.", true); return;
+            }
+            if (parts.length > 5 && !/^[a-d]$/.test(parts[5])) {
+                setSearchMessage("1/1.000 pafta eki a, b, c veya d olmalı.", true); return;
+            }
+
+            clearActiveSheets();
+            setTenThousandMode();
+            state.active250k = base.parent;
+            state.active100k = base.item;
+            let deepest = base.item;
+            if (parts[1]) state.active50k = deepest = namedChild(state.active100k, "abcd", parts[1], "50k");
+            if (parts[2]) {
+                const child = get10kChildren(state.active50k.bounds).find(candidate => candidate.id === parts[2]);
+                child.name = `${state.active50k.name}-${child.id}`;
+                state.active10k = deepest = child;
+            }
+            if (parts[3]) state.active5k = deepest = namedChild(state.active10k, "abcd", parts[3], "5k");
+            if (parts[4]) state.active2k = deepest = namedChild(state.active5k, "1234", parts[4], "2k");
+            if (parts[5]) state.active1k = deepest = namedChild(state.active2k, "abcd", parts[5], "1k");
+            map.closePopup();
+            renderMap();
+            map.fitBounds(deepest.bounds, { padding: state.active1k ? [155, 90] : [38, 38], maxZoom: 21 });
+            setSearchMessage(`${deepest.name} paftasına gidildi.`);
+        }
+
+        function childContaining(children, point) {
+            return children.find(child => child.bounds.contains(point)) || null;
+        }
+
+        function navigateToCoordinate(longitude, latitude) {
+            const point = L.latLng(latitude, longitude);
+            const parent = get250ForPoint(point);
+            if (!parent || longitude < 25.5 || longitude > 45 || latitude < 35 || latitude > 42) {
+                setSearchMessage("Koordinat, pafta indeksinin kapsadığı alanın dışında.", true); return;
+            }
+            clearActiveSheets();
+            setTenThousandMode();
+            state.active250k = parent;
+            state.active100k = childContaining(get100kChildren(parent), point);
+            state.active50k = childContaining(get2x2Quads(state.active100k.bounds, "abcd"), point);
+            state.active50k.name = `${state.active100k.name}-${state.active50k.id}`;
+            state.active10k = childContaining(get10kChildren(state.active50k.bounds), point);
+            state.active10k.name = `${state.active50k.name}-${state.active10k.id}`;
+            state.active5k = childContaining(get2x2Quads(state.active10k.bounds, "abcd"), point);
+            state.active5k.name = `${state.active10k.name}-${state.active5k.id}`;
+            state.active2k = childContaining(get2x2Quads(state.active5k.bounds, "1234"), point);
+            state.active2k.name = `${state.active5k.name}-${state.active2k.id}`;
+            state.active1k = childContaining(get2x2Quads(state.active2k.bounds, "abcd"), point);
+            state.active1k.name = `${state.active2k.name}-${state.active1k.id}`;
+            document.getElementById("sheet-code-search").value = state.active1k.name;
+            renderMap();
+            map.fitBounds(state.active1k.bounds, { padding: [155, 90], maxZoom: 21 });
+            setSearchMessage(`${state.active1k.name} paftası bulundu.`);
+        }
+
+        function addReferenceTooltip(latLng, html) {
+            return L.tooltip({
+                permanent: true,
+                direction: "center",
+                className: "grid-label-shell",
+                pane: "gridLabels"
+            }).setLatLng(latLng).setContent(html).addTo(zonesLayer);
+        }
+
+        function renderZoneReference() {
+            zonesLayer.clearLayers();
+            const visible = !state.active250k && map.getZoom() <= 7;
+            if (!visible) return;
+
+            if (state.projectionMode === "3deg") {
+                const colors = ["#f3c1a9", "#f3df9f"];
+                [27, 30, 33, 36, 39, 42, 45].forEach((meridian, index) => {
+                    L.rectangle([[35, meridian - 1.5], [42, meridian + 1.5]], {
+                        stroke: false, fillColor: colors[index % 2], fillOpacity: .10, interactive: false
+                    }).addTo(zonesLayer);
+                    L.polyline([[35, meridian], [42.25, meridian]], {
+                        color: "#df6c3f", weight: 1.5, opacity: .82, dashArray: "5 5", interactive: false
+                    }).addTo(zonesLayer);
+                    addReferenceTooltip([42.18, meridian], `<span class="meridian-label">3° DOM ${meridian}°</span>`);
+                });
+                return;
+            }
+
+            const zoneColors = ["#ef8f92", "#efe689", "#88addc", "#a8c69e"];
+            for (let zone = 35; zone <= 38; zone++) {
+                const west = zone * 6 - 186;
+                const east = west + 6;
+                L.rectangle([[35, west], [42, east]], {
+                    stroke: false, fillColor: zoneColors[zone - 35], fillOpacity: .13, interactive: false
+                }).addTo(zonesLayer);
+                addReferenceTooltip([38.8, (west + east) / 2], `<span class="zone-number-label">${zone}</span>`);
+            }
+            [27, 33, 39, 45].forEach(meridian => {
+                L.polyline([[35, meridian], [42.25, meridian]], {
+                    color: "#326eae", weight: 2.4, opacity: .76, interactive: false
+                }).addTo(zonesLayer);
+                addReferenceTooltip([35.1, meridian], `<span class="meridian-label">6° DOM ${meridian}°</span>`);
+            });
+        }
+
+        function getProjectionContext(latLng) {
+            const mode3 = state.projectionMode === "3deg";
+            if (mode3) {
+                const centralMeridian = Math.max(27, Math.min(45, Math.round(latLng.lng / 3) * 3));
+                return { mode: "3° Gauss-Krüger", centralMeridian, zone: centralMeridian / 3, scaleFactor: 1 };
+            }
+            const zone = Math.max(35, Math.min(38, Math.floor((latLng.lng + 180) / 6) + 1));
+            return { mode: "6° UTM", centralMeridian: zone * 6 - 183, zone, scaleFactor: .9996 };
+        }
+
+        function projectionDefinition(datum, context) {
+            const common = `+proj=tmerc +lat_0=0 +lon_0=${context.centralMeridian} +k=${context.scaleFactor} +x_0=500000 +y_0=0 +units=m +no_defs +type=crs`;
+            // Basılı pafta köşe değerleri aynı açısal gridin International 1924
+            // elipsoidiyle izdüşümüdür; burada datum kaydırması uygulanmaz.
+            if (datum === "ED50_GRID") return `${common} +ellps=intl`;
+            if (datum === "ED50") return `${common} +ellps=intl +towgs84=-84.1,-101.8,-129.7,0,0,0.468,1.05`;
+            if (datum === "ITRF96") return `${common} +ellps=GRS80`;
+            return `${common} +ellps=WGS84 +datum=WGS84`;
+        }
+
+        function projectPoint(latLng, datum, context) {
+            if (typeof proj4 !== "function") return null;
+            return proj4("EPSG:4326", projectionDefinition(datum, context), [latLng.lng, latLng.lat]);
+        }
+
+        function formatMetre(value) {
+            return new Intl.NumberFormat("tr-TR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+        }
+
+        function finalSelectedSheet() {
+            return state.active25k || state.active1k;
+        }
+
+        function drawCoordinateAnnotations(item) {
+            coordinateLayer.clearLayers();
+            if (!item || typeof proj4 !== "function") return;
+            const bounds = item.bounds;
+            const context = getProjectionContext(bounds.getCenter());
+            const corners = [
+                { point: bounds.getNorthWest(), direction: "right", offset: [7, 8] },
+                { point: bounds.getNorthEast(), direction: "left", offset: [-7, 8] },
+                { point: bounds.getSouthWest(), direction: "right", offset: [7, -8] },
+                { point: bounds.getSouthEast(), direction: "left", offset: [-7, -8] }
+            ];
+            corners.forEach(corner => {
+                const projected = projectPoint(corner.point, "ED50_GRID", context);
+                const html = `<div class="corner-coordinate">Sağa: ${formatMetre(projected[0])}<br>Yukarı: ${formatMetre(projected[1])}</div>`;
+                L.tooltip({
+                    permanent: true,
+                    direction: corner.direction,
+                    offset: corner.offset,
+                    className: "coord-label-shell",
+                    pane: "coordinateLabels"
+                }).setLatLng(corner.point).setContent(html).addTo(coordinateLayer);
+            });
+
+            const domText = `${context.mode} · DOM ${context.centralMeridian}°${context.mode === "6° UTM" ? ` · Zon ${context.zone}` : ""} · ED50 Pafta Gridi`;
+            L.tooltip({
+                permanent: true,
+                direction: "bottom",
+                offset: [0, 12],
+                className: "dom-label-shell",
+                pane: "coordinateLabels"
+            }).setLatLng([bounds.getSouth(), bounds.getCenter().lng]).setContent(`<div class="dom-caption">${domText}</div>`).addTo(coordinateLayer);
+        }
+
+        function coordinatePopupHtml(latLng) {
+            const context = getProjectionContext(latLng);
+            const ed50 = projectPoint(latLng, "ED50", context);
+            const wgs84 = projectPoint(latLng, "WGS84", context);
+            const itrf96 = projectPoint(latLng, "ITRF96", context);
+            const row = (name, coordinate) => `<tr><th>${name}</th><td>${formatMetre(coordinate[0])}</td><td>${formatMetre(coordinate[1])}</td></tr>`;
+            return `<div class="coordinate-popup">
+                <h3>Nokta koordinatları</h3>
+                <table><thead><tr><th>Sistem</th><th>Sağa (m)</th><th>Yukarı (m)</th></tr></thead><tbody>
+                    ${row("ED50", ed50)}${row("WGS84", wgs84)}${row("ITRF96", itrf96)}
+                </tbody></table>
+                <table><tbody><tr><th>Coğrafi WGS84</th><td>Lon ${latLng.lng.toFixed(7)}°</td><td>Lat ${latLng.lat.toFixed(7)}°</td></tr></tbody></table>
+                <p class="popup-note">${context.mode} · DOM ${context.centralMeridian}°${context.mode === "6° UTM" ? ` · Zon ${context.zone}` : ""}. ED50 dönüşümü Türkiye için EPSG:1784 yedi parametreli yaklaşık dönüşümüdür.</p>
+            </div>`;
+        }
+
+        function escapeHtml(value) {
+            return String(value).replace(/[&<>'"]/g, char => ({
+                "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", "\"": "&quot;"
+            })[char]);
+        }
+
+        function getPixelSize(bounds) {
+            const northWest = map.latLngToLayerPoint(bounds.getNorthWest());
+            const southEast = map.latLngToLayerPoint(bounds.getSouthEast());
+            return {
+                width: Math.max(18, Math.abs(southEast.x - northWest.x)),
+                height: Math.max(14, Math.abs(southEast.y - northWest.y))
+            };
+        }
+
+        const labelMeasureCanvas = document.createElement("canvas");
+        const labelMeasureContext = labelMeasureCanvas.getContext("2d");
+
+        function measuredTextWidth(text, fontSize, level) {
+            labelMeasureContext.font = `900 ${fontSize}px Inter, system-ui, sans-serif`;
+            const letterSpacing = level === "250k" ? .7 : 0;
+            return labelMeasureContext.measureText(text).width + Math.max(0, text.length - 1) * letterSpacing;
+        }
+
+        function preferredFontSize(text, level) {
+            const maximum = level === "250k" ? 18 : 15;
+            if (text.length <= 4) return maximum;
+            if (text.length <= 7) return maximum - 1;
+            if (text.length <= 10) return maximum - 2;
+            return maximum - 3;
+        }
+
+        function fittedFontSize(text, bounds, level, isParent) {
+            const pixels = getPixelSize(bounds);
+            const availableWidth = Math.max(10, pixels.width - (isParent ? 20 : 10));
+            const availableHeight = Math.max(6, pixels.height - (isParent ? 14 : 8));
+            let size = Math.min(preferredFontSize(text, level), availableHeight * .48);
+            const measuredWidth = measuredTextWidth(text, size, level);
+            if (measuredWidth > availableWidth) size *= availableWidth / measuredWidth * .94;
+            return Math.max(4.5, Math.floor(size * 10) / 10);
+        }
+
+        function addLabel(bounds, text, level, isParent = false, placement = "center") {
+            if (!text) return;
+            const pixels = getPixelSize(bounds);
+            const fontSize = fittedFontSize(text, bounds, level, isParent);
+            const maxWidth = Math.max(18, pixels.width - (isParent ? 8 : 5));
+            const labelText = escapeHtml(text);
+            const html = `<span class="grid-text-inner ${levelConfig[level].className}" style="--label-size:${fontSize}px;width:${maxWidth}px" title="${labelText}"><span class="label-caption">${labelText}</span></span>`;
+            const tooltip = L.tooltip({
+                permanent: true,
+                direction: "center",
+                className: `grid-label-shell${isParent ? " parent-label" : ""}${placement === "top" ? " top-title" : ""}`,
+                pane: isParent ? "parentLabels" : "gridLabels"
+            }).setLatLng(placement === "top" ? [bounds.getNorth(), bounds.getCenter().lng] : bounds.getCenter()).setContent(html).addTo(gridsLayer);
+
+            // Tarayıcının kullandığı gerçek font metriğiyle ikinci ve kesin kontrol.
+            // Böylece hiçbir ad üç noktayla kesilmeden kendi kutusuna sığar.
+            const label = tooltip.getElement()?.querySelector(".grid-text-inner");
+            const caption = label?.querySelector(".label-caption");
+            if (label && caption) {
+                const availableWidth = Math.max(10, maxWidth - (isParent ? 14 : 2));
+                const actualWidth = caption.getBoundingClientRect().width;
+                if (actualWidth > availableWidth) {
+                    const adjusted = Math.max(4.5, fontSize * availableWidth / actualWidth * .94);
+                    label.style.setProperty("--label-size", `${Math.floor(adjusted * 10) / 10}px`);
+                }
+            }
+        }
+
+        function drawBox(bounds, text, level, onClick, options = {}) {
+            const cfg = levelConfig[level];
+            const rectangle = L.rectangle(bounds, {
+                color: cfg.color,
+                weight: options.weight ?? 1.4,
+                opacity: options.opacity ?? .92,
+                fillColor: cfg.fill,
+                fillOpacity: options.fillOpacity ?? .08,
+                className: onClick ? "interactive-box" : "active-box",
+                interactive: Boolean(onClick),
+                bubblingMouseEvents: false
+            }).addTo(gridsLayer);
+            if (onClick && rectangle.getElement()) {
+                rectangle.getElement().setAttribute("role", "button");
+                rectangle.getElement().setAttribute("tabindex", "0");
+                rectangle.getElement().setAttribute("aria-label", `${levelConfig[level].scale} ${text || "isimsiz"} paftası`);
+            }
+            if (onClick) {
+                rectangle.on("click", event => {
+                    L.DomEvent.stopPropagation(event.originalEvent);
+                    onClick();
+                });
+            }
+            addLabel(bounds, text, level, Boolean(options.isParent), options.labelPosition || "center");
+            return rectangle;
+        }
+
+        function drawParent(item, level, options = {}) {
+            drawBox(item.bounds, item.name, level, null, {
+                weight: 3,
+                fillOpacity: .035,
+                isParent: true,
+                labelPosition: options.labelPosition || "center"
+            });
+        }
+
+        function draw250Context() {
+            sheets250k.forEach(sheet => {
+                const selected = state.active250k && state.active250k.id === sheet.id;
+                if (selected) {
+                    drawParent(sheet, "250k");
+                    return;
+                }
+                drawBox(sheet.bounds, sheet.name, "250k", () => activate("250k", sheet), {
+                    fillOpacity: sheet.name ? .055 : .012
+                });
+            });
+        }
+
+        function draw100kChildren() {
+            get100kChildren(state.active250k).forEach(child => {
+                drawBox(child.bounds, child.name, "100k", () => activate("100k", child), { fillOpacity: .12 });
+            });
+        }
+
+        function draw50kChildren() {
+            get2x2Quads(state.active100k.bounds, "abcd").forEach(child => {
+                child.name = `${state.active100k.name}-${child.id}`;
+                drawBox(child.bounds, child.name, "50k", () => activate("50k", child));
+            });
+        }
+
+        function draw50kDetail() {
+            if (state.mode50k === "25k") {
+                get2x2Quads(state.active50k.bounds, "1234").forEach(child => {
+                    child.name = `${state.active50k.name}${child.id}`;
+                    drawBox(child.bounds, child.name, "25k", () => activate("25k", child));
+                });
+                return;
+            }
+
+            get10kChildren(state.active50k.bounds).forEach(child => {
+                child.name = `${state.active50k.name}-${child.id}`;
+                drawBox(child.bounds, child.name, "10k", () => activate("10k", child));
+            });
+        }
+
+        function draw5kChildren() {
+            get2x2Quads(state.active10k.bounds, "abcd").forEach(child => {
+                child.name = `${state.active10k.name}-${child.id}`;
+                drawBox(child.bounds, child.name, "5k", () => activate("5k", child));
+            });
+        }
+
+        function draw2kChildren() {
+            get2x2Quads(state.active5k.bounds, "1234").forEach(child => {
+                child.name = `${state.active5k.name}-${child.id}`;
+                drawBox(child.bounds, child.name, "2k", () => activate("2k", child));
+            });
+        }
+
+        function draw1kChildren() {
+            get2x2Quads(state.active2k.bounds, "abcd").forEach(child => {
+                child.name = `${state.active2k.name}-${child.id}`;
+                drawBox(child.bounds, child.name, "1k", () => activate("1k", child));
+            });
+        }
+
+        function renderMap() {
+            gridsLayer.clearLayers();
+            coordinateLayer.clearLayers();
+            renderZoneReference();
+            draw250Context();
+
+            if (!state.active250k) {
+                updateUI();
+                return;
+            }
+
+            if (state.active25k) {
+                drawParent(state.active50k, "50k");
+                drawParent(state.active25k, "25k");
+                drawCoordinateAnnotations(state.active25k);
+            } else if (!state.active100k) {
+                draw100kChildren();
+            } else if (!state.active50k) {
+                drawParent(state.active100k, "100k");
+                draw50kChildren();
+            } else if (state.mode50k === "25k") {
+                drawParent(state.active100k, "100k");
+                drawParent(state.active50k, "50k");
+                draw50kDetail();
+            } else if (!state.active10k) {
+                drawParent(state.active100k, "100k");
+                drawParent(state.active50k, "50k", { labelPosition: "top" });
+                draw50kDetail();
+            } else if (!state.active5k) {
+                drawParent(state.active50k, "50k");
+                drawParent(state.active10k, "10k");
+                draw5kChildren();
+            } else if (!state.active2k) {
+                drawParent(state.active10k, "10k");
+                drawParent(state.active5k, "5k");
+                draw2kChildren();
+            } else if (!state.active1k) {
+                drawParent(state.active5k, "5k");
+                drawParent(state.active2k, "2k");
+                draw1kChildren();
+            } else {
+                drawParent(state.active2k, "2k");
+                drawParent(state.active1k, "1k");
+                drawCoordinateAnnotations(state.active1k);
+            }
+
+            updateUI();
+        }
+
+        function clearBelow(level) {
+            const descendants = {
+                "250k": ["100k", "50k", "25k", "10k", "5k", "2k", "1k"],
+                "100k": ["50k", "25k", "10k", "5k", "2k", "1k"],
+                "50k": ["25k", "10k", "5k", "2k", "1k"],
+                "25k": ["10k", "5k", "2k", "1k"],
+                "10k": ["25k", "5k", "2k", "1k"],
+                "5k": ["2k", "1k"],
+                "2k": ["1k"],
+                "1k": []
+            };
+            descendants[level].forEach(item => { state[levelConfig[item].stateKey] = null; });
+        }
+
+        function activate(level, item) {
+            map.closePopup();
+            if (level === "250k") {
+                state.active250k = item;
+            } else {
+                const parent250 = get250ForPoint(item.bounds.getCenter());
+                if (parent250) state.active250k = parent250;
+                state[levelConfig[level].stateKey] = item;
+            }
+            clearBelow(level);
+            renderMap();
+            const finalLevel = level === "25k" || level === "1k";
+            map.fitBounds(item.bounds, { padding: finalLevel ? [155, 90] : [38, 38], maxZoom: 21 });
+        }
+
+        function currentLevel() {
+            if (state.active25k) return "25k";
+            if (state.active1k) return "1k";
+            if (state.active2k) return "1k";
+            if (state.active5k) return "2k";
+            if (state.active10k) return "5k";
+            if (state.active50k) return state.mode50k === "25k" ? "25k" : "10k";
+            if (state.active100k) return "50k";
+            if (state.active250k) return "100k";
+            return "250k";
+        }
+
+        function updateUI() {
+            const toggle = document.getElementById("floating-toggle");
+            toggle.style.display = state.active50k ? "flex" : "none";
+            document.getElementById("projection-toggle").style.display = (!state.active250k || finalSelectedSheet()) ? "flex" : "none";
+            document.getElementById("scale-badge").textContent = levelConfig[currentLevel()].scale;
+
+            const steps = [["250k", "active250k"], ["100k", "active100k"], ["50k", "active50k"]];
+            if (state.active25k) steps.push(["25k", "active25k"]);
+            else steps.push(["10k", "active10k"], ["5k", "active5k"], ["2k", "active2k"], ["1k", "active1k"]);
+            const activeSteps = steps.filter(([, key]) => state[key]);
+            let html = '<span class="nav-link" data-level="turkiye">Türkiye</span>';
+            activeSteps.forEach(([level, key], index) => {
+                const isLast = index === activeSteps.length - 1;
+                html += '<span class="nav-sep">/</span>';
+                html += `<span class="${isLast ? "nav-current" : "nav-link"}" ${isLast ? "" : `data-level="${level}"`}>${escapeHtml(state[key].name)}</span>`;
+            });
+            const panel = document.getElementById("ui-panel");
+            panel.innerHTML = html;
+            panel.querySelectorAll("[data-level]").forEach(link => {
+                link.addEventListener("click", () => resetTo(link.dataset.level));
+            });
+        }
+
+        function resetTo(level) {
+            map.closePopup();
+            if (level === "turkiye") {
+                Object.keys(state).filter(key => key.startsWith("active")).forEach(key => { state[key] = null; });
+                renderMap();
+                map.flyTo([39, 35], 6);
+                return;
+            }
+            const item = state[levelConfig[level].stateKey];
+            clearBelow(level);
+            renderMap();
+            map.fitBounds(item.bounds, { padding: [38, 38], maxZoom: 21 });
+        }
+
+        document.getElementById("modeSwitch").addEventListener("change", event => {
+            map.closePopup();
+            const topo = event.target.checked;
+            state.mode50k = topo ? "25k" : "10k";
+            document.getElementById("lbl10k").className = topo ? "mode-inactive" : "mode-active";
+            document.getElementById("lbl25k").className = topo ? "mode-active" : "mode-inactive";
+            state.active25k = null;
+            state.active10k = null;
+            state.active5k = null;
+            state.active2k = null;
+            state.active1k = null;
+            renderMap();
+        });
+
+        document.getElementById("projectionSwitch").addEventListener("change", event => {
+            const sixDegree = event.target.checked;
+            state.projectionMode = sixDegree ? "6deg" : "3deg";
+            document.getElementById("lbl3deg").className = sixDegree ? "mode-inactive" : "mode-active";
+            document.getElementById("lbl6deg").className = sixDegree ? "mode-active" : "mode-inactive";
+            map.closePopup();
+            renderMap();
+        });
+
+        const sheetCodeInput = document.getElementById("sheet-code-search");
+        sheetCodeInput.addEventListener("input", event => {
+            event.target.value = formatSheetCode(event.target.value);
+            setSearchMessage("");
+        });
+        document.getElementById("sheet-search-button").addEventListener("click", () => navigateToSheetCode(sheetCodeInput.value));
+        sheetCodeInput.addEventListener("keydown", event => {
+            if (event.key === "Enter") navigateToSheetCode(sheetCodeInput.value);
+        });
+
+        function runCoordinateSearch() {
+            const longitude = Number(document.getElementById("longitude-search").value);
+            const latitude = Number(document.getElementById("latitude-search").value);
+            if (!Number.isFinite(longitude) || !Number.isFinite(latitude)) {
+                setSearchMessage("Boylam ve enlem değerlerini girin.", true); return;
+            }
+            navigateToCoordinate(longitude, latitude);
+        }
+        document.getElementById("coordinate-search-button").addEventListener("click", runCoordinateSearch);
+        ["longitude-search", "latitude-search"].forEach(id => {
+            document.getElementById(id).addEventListener("keydown", event => {
+                if (event.key === "Enter") runCoordinateSearch();
+            });
+        });
+
+        map.on("click", event => {
+            const sheet = finalSelectedSheet();
+            if (!sheet || !sheet.bounds.contains(event.latlng) || typeof proj4 !== "function") {
+                map.closePopup();
+                return;
+            }
+            map.closePopup();
+            L.popup({ closeButton: true, maxWidth: 380 })
+                .setLatLng(event.latlng)
+                .setContent(coordinatePopupHtml(event.latlng))
+                .openOn(map);
+        });
+
+        map.on("zoomend resize", renderMap);
+        if (document.fonts?.ready) document.fonts.ready.then(renderMap);
+
+        // Yerel testler ve ileride MaviGIS'e entegrasyon için küçük, salt-okunur bir yüzey.
+        window.paftaApp = {
+            getState: () => ({ ...state }),
+            sheets250k,
+            get100kChildren
+        };
+
+        renderMap();
+    </script>
+</body>
+</html>
